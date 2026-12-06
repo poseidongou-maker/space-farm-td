@@ -36,6 +36,12 @@ for k, lab in (('solar', 'ソーラー発電所'), ('battery', '蓄電池'), ('f
 add('house', '母屋', (32, 32), facility_sprite('house'))
 add('tile', '地面', (16, 16), {k: (1, True, [tile(k)]) for k in ('waste', 'plain', 'rich', 'best', 'path', 'water')})
 add('fx', 'エフェクト', (16, 16), fx_sprite())
+add('fx_big', '大エフェクト', (32, 32), fx_big_sprite())
+_pr = props_sprites()
+add('pole', '電柱', (16, 16), _pr['pole'])
+add('generator', '燃料発電機', (16, 16), _pr['generator'])
+add('pipe', '水道管', (16, 16), _pr['pipe'])
+add('icons', 'UIアイコン', (8, 8), icon_sprite())
 
 J = lambda v: json.dumps(v, ensure_ascii=False)
 L = []

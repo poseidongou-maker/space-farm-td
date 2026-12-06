@@ -12,7 +12,12 @@
     <canvas id="ui"></canvas>
     <div id="hud"></div>
     <div id="toast"></div>
-    <div id="talk"><span class="who">メモリ</span><span id="talkText"></span></div>
+    <div id="talk"><canvas id="portrait" width="16" height="16"></canvas><div class="tbody"><span class="who">メモリ</span><span id="talkText"></span></div></div>
+    <div id="info" class="hidden"></div>
+    <div id="tip" class="hidden"></div>
+    <div id="bpop" class="hidden"></div>
+    <div id="ctx" class="hidden"></div>
+    <canvas id="top"></canvas>
     <div id="modal" class="hidden"></div>
   </div>
   <div id="toolbar">
@@ -24,8 +29,11 @@
 <script src="src/core.js"></script>
 <script src="data/sprites.js"></script>
 <script src="data/states.js"></script>
+<script src="src/audio.js"></script>
 <script src="src/game-config.js"></script>
 <script src="src/game.js"></script>
+<script src="src/game-fx.js"></script>
+<script src="src/game-menu.js"></script>
 <script src="src/game-ui.js"></script>
 </body>
 </html>

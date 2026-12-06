@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>サウンドテスト - 宇宙農家TD</title>
+<style>
+  body { font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; background: #161a2b; color: #e8ecff; margin: 0; padding: 16px 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 6px; color: #9fd8ff; }
+  .note { color: #a8b0d0; font-size: 13px; margin: 0 0 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #2b3358; color: #e8ecff; border: 1px solid #4a5590; border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { background: #3a4580; }
+  button.on { background: #e0a43a; color: #1a1300; border-color: #ffd27a; }
+  button.stop { background: #5a2b3a; border-color: #904a5a; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; background: #20264a; padding: 10px 14px; border-radius: 8px; position: sticky; top: 0; z-index: 1; }
+  .bar label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .bar output { width: 2.5em; text-align: right; font-variant-numeric: tabular-nums; }
+  #now { font-weight: bold; color: #ffd27a; min-width: 8em; }
+  .opts { font-size: 13px; color: #c8d0f0; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+  table { border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  td, th { border: 1px solid #39406a; padding: 2px 8px; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  .bad { color: #ff8080; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>サウンドテスト</h1>
+<p class="note">src/audio.js の BGM と効果音(すべてその場で合成)を確認するページです。最初にどれかのボタンを押すと音が出るようになります。</p>
+
+<div class="bar">
+  <span>再生中の曲: <span id="now">なし</span></span>
+  <label>全体 <input type="range" id="v-master" min="0" max="1" step="0.05"><output id="o-master"></output></label>
+  <label>BGM <input type="range" id="v-bgm" min="0" max="1" step="0.05"><output id="o-bgm"></output></label>
+  <label>効果音 <input type="range" id="v-se" min="0" max="1" step="0.05"><output id="o-se"></output></label>
+  <button id="mute">ミュート</button>
+  <span id="state" class="note" style="margin:0"></span>
+</div>
+
+<h2>BGM</h2>
+<div class="row" id="bgm"></div>
+
+<h2>効果音</h2>
+<div class="opts">
+  <label>ピッチ <input type="range" id="pitch" min="0.5" max="2" step="0.05" value="1"><output id="o-pitch">1</output></label>
+  <label>パン <input type="range" id="pan" min="-1" max="1" step="0.1" value="0"><output id="o-pan">0</output></label>
+  <label>音量 <input type="range" id="svol" min="0" max="1" step="0.05" value="1"><output id="o-svol">1</output></label>
+  <button id="spam">連打テスト(enemy_hit ×20)</button>
+</div>
+<div id="se"></div>
+
+<h2>レベル測定</h2>
+<p class="note">OfflineAudioContext で各音を描き出して、ピーク(1.0 = 0 dB を超えると音割れ)と平均の大きさを測ります。音量設定はすべて最大で測ります。</p>
+<button id="measure">全部の音を測る</button>
+<div id="result"></div>
+
+<script src="../src/audio.js"></script>
+<script>
+(function () {
+  var A = SF.audio, $ = function (id) { return document.getElementById(id); };
+  var BGM_JA = { title: 'タイトル', day: '昼', dusk: '夕方', night: '夜', boss: 'ボス', reward: '報酬', gameover: 'ゲームオーバー' };
+  var GROUPS = [
+    ['UI', ['ui_click', 'ui_hover', 'ui_open', 'ui_close', 'ui_deny', 'ui_select']],
+    ['作業', ['till', 'fertilize', 'plant', 'harvest', 'harvest_ripe', 'water', 'build', 'demolish', 'upgrade', 'power_on', 'power_off', 'refine', 'clone_start', 'clone_done']],
+    ['ロケット・お金', ['rocket_launch', 'rocket_land', 'coin', 'sale']],
+    ['ワナ', ['fire_sprinkler', 'fire_scarecrow', 'fire_tractor', 'explosion']],
+    ['敵', ['enemy_spawn', 'enemy_hit', 'enemy_die', 'enemy_eat', 'crow_caw', 'house_hit', 'boss_appear', 'boss_roar', 'boss_die']],
+    ['進行', ['night_start', 'morning', 'season_clear', 'reward_pick', 'gameover', 'memori_talk', 'memori_alarm']]
+  ];
+  // 一覧にない効果音があれば「その他」に入れる
+  var listed = {}; GROUPS.forEach(function (g) { g[1].forEach(function (n) { listed[n] = 1; }); });
+  var extra = A._names.se.filter(function (n) { return !listed[n]; });
+  if (extra.length) GROUPS.push(['その他', extra]);
+
+  function btn(label, title, fn, cls) {
+    var b = document.createElement('button'); b.textContent = label; b.title = title || ''; if (cls) b.className = cls;
+    b.addEventListener('click', function () { A.unlock(); fn(b); refresh(); }); return b;
+  }
+  A._names.bgm.forEach(function (n) {
+    $('bgm').appendChild(btn((BGM_JA[n] || n) + ' (' + n + ')', '', function () { A.bgm(n); }));
+  });
+  $('bgm').appendChild(btn('■ 止める', 'bgm(null)', function () { A.bgm(null); }, 'stop'));
+  GROUPS.forEach(function (g) {
+    var h = document.createElement('div'); h.className = 'note'; h.style.margin = '8px 0 4px'; h.textContent = g[0];
+    var row = document.createElement('div'); row.className = 'row';
+    g[1].forEach(function (n) { row.appendChild(btn(n, '', function () { A.play(n, seOpts()); })); });
+    $('se').appendChild(h); $('se').appendChild(row);
+  });
+  function seOpts() { return { pitch: +$('pitch').value, pan: +$('pan').value, volume: +$('svol').value }; }
+  ['pitch', 'pan', 'svol'].forEach(function (id) { $(id).addEventListener('input', function () { $('o-' + id).textContent = $(id).value; }); });
+  $('spam').addEventListener('click', function () {
+    A.unlock(); var i = 0;
+    var t = setInterval(function () { A.play('enemy_hit', seOpts()); if (++i >= 20) clearInterval(t); }, 25);
+  });
+
+  var v = A._getVolume();
+  ['master', 'bgm', 'se'].forEach(function (k) {
+    $('v-' + k).value = v[k]; $('o-' + k).textContent = v[k];
+    $('v-' + k).addEventListener('input', function () { var o = {}; o[k] = +this.value; A.setVolume(o); $('o-' + k).textContent = this.value; });
+  });
+  $('mute').addEventListener('click', function () { A.unlock(); A.toggleMute(); refresh(); });
+
+  function refresh() {
+    var cur = A._current();
+    $('now').textContent = cur ? (BGM_JA[cur] || cur) + ' (' + cur + ')' : 'なし';
+    $('mute').textContent = A.isMuted() ? 'ミュート解除' : 'ミュート';
+    $('mute').className = A.isMuted() ? 'on' : '';
+    Array.prototype.forEach.call($('bgm').children, function (b, i) { b.className = A._names.bgm[i] === cur ? 'on' : (i === A._names.bgm.length ? 'stop' : ''); });
+    var st = A._state();
+    $('state').textContent = st === 'running' ? '' : st === 'unsupported' ? 'このブラウザは Web Audio に対応していません' : 'ボタンを押すと音が出るようになります';
+  }
+  setInterval(refresh, 500); refresh();
+
+  // 全部の音を測る(ヘッドレス確認からも window.measureAll() で呼ぶ)
+  window.measureAll = function () {
+    var jobs = A._names.bgm.map(function (n) { var i = A._songInfo(n); return ['bgm', n, Math.min(i.seconds + 1, 16)]; })
+      .concat(A._names.se.map(function (n) { return ['se', n, 2.5]; }));
+    var out = [];
+    return jobs.reduce(function (p, j) {
+      return p.then(function () { return A._render(j[0], j[1], j[2]).then(function (r) { out.push(r); }); });
+    }, Promise.resolve()).then(function () { return out; });
+  };
+  $('measure').addEventListener('click', function () {
+    $('result').textContent = '測定中…';
+    window.measureAll().then(function (rs) {
+      var h = '<table><tr><th>名前</th><th>種類</th><th>秒</th><th>ピーク</th><th>ピーク dB</th><th>RMS dB</th></tr>';
+      rs.forEach(function (r) {
+        var bad = r.peak >= 1 || r.peak < 0.01;
+        h += '<tr><td>' + r.name + '</td><td>' + r.kind + '</td><td>' + r.seconds.toFixed(1) + '</td><td class="' + (bad ? 'bad' : '') + '">' + r.peak.toFixed(3) + '</td><td>' + r.peakDb.toFixed(1) + '</td><td>' + r.rmsDb.toFixed(1) + '</td></tr>';
+      });
+      $('result').innerHTML = h + '</table>';
+    }, function (e) { $('result').textContent = '測定できませんでした: ' + e.message; });
+  });
+})();
+</script>
+</body>
+</html>

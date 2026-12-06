@@ -1,0 +1,461 @@
+// 右クリックメニュー・マスの情報カード・ワナのレーダーチャート・ワナの情報パネル・アイコン。
+// DOM で描く(文字とチャートをくっきり見せるため)。ゲームの状態は SF.game、道具などの UI 状態は SF.ui。
+(function () {
+  const SF = window.SF, C = SF.CFG, G = SF.game;
+  const M = (SF.menu = {});
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const ui = () => SF.ui || {};
+  const fmt = (v) => (Math.round(v * 100) / 100).toString();
+
+  // ---------- アイコン(icons.* の 8x8 スプライト。無ければ文字の代わりアイコン) ----------
+  const urlCache = {};
+  function spriteUrl(ref) {
+    if (urlCache[ref]) return urlCache[ref];
+    if (!SF.getAnim(ref)) return null;
+    try { const c = SF.frameCanvas(ref, 0); const u = c && c.toDataURL && c.toDataURL(); if (u) urlCache[ref] = u; return u || null; } catch (e) { return null; }
+  }
+  const ICON_FB = {
+    ap: ['A', '#ffd27a'], money: ['C', '#ffcf3a'], power: ['電', '#ffe060'], water: ['水', '#6ab8ff'], fertilizer: ['肥', '#c890ff'], fuel: ['燃', '#ff9a4a'],
+    seed: ['種', '#9ce070'], hp: ['♥', '#ff6a7a'], attack: ['攻', '#ff8a6a'], rate: ['速', '#ffd27a'], range: ['射', '#80f0ff'], area: ['範', '#ffb060'],
+    slow: ['遅', '#b0a0ff'], eco: ['省', '#90f0a0'], air: ['空', '#a0d0ff'], till: ['耕', '#c08a5a'], plant: ['種', '#9ce070'], harvest: ['収', '#ffd060'],
+    build: ['建', '#a0b0ff'], rocket: ['船', '#e0e0f0'], refine: ['精', '#d09060'], clone: ['複', '#e0a0ff'], demolish: ['撤', '#ff7a7a'], upgrade: ['強', '#ffe060'],
+    info: ['i', '#80f0ff'], target: ['狙', '#ff9ac0'], night: ['夜', '#8090ff'], kill: ['撃', '#ff8a8a'], storage: ['倉', '#d0b080'], wait: ['待', '#a0a0c0'],
+  };
+  M.icon = function (name, cls) {
+    const u = spriteUrl('icons.' + name);
+    if (u) return `<i class="ic ${cls || ''}" style="background-image:url(${u})"></i>`;
+    const fb = ICON_FB[name] || ['?', '#888'];
+    return `<i class="ic fb ${cls || ''}" style="--c:${fb[1]}">${fb[0]}</i>`;
+  };
+  // 建物・作物のスプライト(16x16)を小さな画像に
+  const BUILD_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', cloner: 'cloner.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', house: 'house.on', rocket: 'rocket.idle' };
+  const FBCOL = { solar: '#3060c0', battery: '#50d080', filter: '#60c0e0', refinery: '#a07050', generator: '#806040', pole: '#a0a0a0', pipe: '#5a8ab8', sprinkler: '#4aa0ff', scarecrow: '#ffb040', tractor: '#d04a3a', turnip: '#efe6ff', corn: '#f0d040', tomato: '#ff5060', melon: '#80ffd0', house: '#d08860', rocket: '#e0e0f0', cloner: '#c070e0' };
+  M.sprite = function (key, cls) {
+    const ref = BUILD_REF[key] || (C.crops[key] ? key + '.grown' : key);
+    const u = spriteUrl(ref);
+    if (u) return `<i class="spr ${cls || ''}" style="background-image:url(${u})"></i>`;
+    return `<i class="spr fb ${cls || ''}" style="--c:${FBCOL[key] || '#888'}"></i>`;
+  };
+
+  // ---------- レーダーチャート ----------
+  const AXES = [['dmg', '攻撃力', 'attack'], ['rate', '連射力', 'rate'], ['range', '射程', 'range'], ['area', '範囲', 'area'], ['slow', '妨害', 'slow'], ['power', '省エネ', 'eco']];
+  function pts(vals, r) {
+    return AXES.map(([k], i) => { const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length, v = (vals[k] / 5) * r; return [Math.cos(a) * v, Math.sin(a) * v]; });
+  }
+  const ptsStr = (p, k) => p.map(([x, y]) => (x * k).toFixed(1) + ',' + (y * k).toFixed(1)).join(' ');
+  // vals: 今の評価値、next: 強化後の評価値(あれば薄く重ねる)
+  M.radar = function (vals, next, size, opts) {
+    size = size || 150; opts = opts || {};
+    const W = Math.round(size * 1.5), r = size * 0.34;
+    let g = '';
+    for (let lv = 1; lv <= 5; lv++) g += `<polygon class="grid${lv === 5 ? ' outer' : ''}" points="${ptsStr(pts({ dmg: lv, rate: lv, range: lv, area: lv, slow: lv, power: lv }, r), 1)}"/>`;
+    AXES.forEach((_, i) => { const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length; g += `<line class="axis" x1="0" y1="0" x2="${(Math.cos(a) * r).toFixed(1)}" y2="${(Math.sin(a) * r).toFixed(1)}"/>`; });
+    let lab = '';
+    AXES.forEach(([k, name], i) => {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length, cx = Math.cos(a), cy = Math.sin(a);
+      const up = next && next[k] > vals[k] + 0.05;
+      const val = `<tspan class="v">${vals[k].toFixed(1)}</tspan>` + (up ? `<tspan class="nx">→${next[k].toFixed(1)}</tspan>` : '');
+      if (Math.abs(cx) < 0.1) { // 上と下: 1行
+        const y = cy < 0 ? -r - 6 : r + 14;
+        lab += `<text class="lab" x="0" y="${y.toFixed(1)}" text-anchor="middle">${name} ${val}</text>`;
+      } else { // 左右: 名前と値の2行
+        const x = cx * (r + 7), y = cy * r, anc = cx > 0 ? 'start' : 'end';
+        lab += `<text class="lab" x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="${anc}">${name}</text><text class="lab" x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="${anc}">${val}</text>`;
+      }
+    });
+    const p0 = pts(vals, r), p1 = next ? pts(next, r) : null;
+    return `<svg class="radar${opts.cls ? ' ' + opts.cls : ''}" width="${W}" height="${size}" viewBox="${-W / 2} ${-size / 2} ${W} ${size}">${g}` +
+      (p1 ? `<polygon class="pv" data-pts='${JSON.stringify(p1)}' points="${ptsStr(p1, 1)}"/>` : '') +
+      `<polygon class="cur" data-pts='${JSON.stringify(p0)}' points="${ptsStr(p0, 0.01)}"/>` +
+      p0.map(() => '<circle class="dot" cx="0" cy="0" r="1.8"/>').join('') + lab + '</svg>';
+  };
+  // 広がるアニメ(SVG の transform は環境で差が出るので点を直接動かす)
+  M.animateRadars = function (root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('svg.radar').forEach((svg) => {
+      const cur = svg.querySelector('polygon.cur'), pv = svg.querySelector('polygon.pv'), dots = svg.querySelectorAll('circle.dot');
+      if (!cur) return;
+      const p0 = JSON.parse(cur.getAttribute('data-pts')), p1 = pv ? JSON.parse(pv.getAttribute('data-pts')) : null;
+      const t0 = performance.now(), D = 380;
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3), over = e + Math.sin(k * Math.PI) * 0.06;
+        cur.setAttribute('points', ptsStr(p0, over));
+        dots.forEach((d, i) => { d.setAttribute('cx', (p0[i][0] * over).toFixed(1)); d.setAttribute('cy', (p0[i][1] * over).toFixed(1)); });
+        if (p1) pv.setAttribute('points', ptsStr(p1, Math.max(0, (k - 0.3) / 0.7) > 0 ? 1 - Math.pow(1 - Math.max(0, (k - 0.3) / 0.7), 3) : 0.01));
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  };
+  // ワナの数値の表(next があれば「→」で強化後)
+  M.trapStatsHtml = function (type, lv, next, b) {
+    const s = G.trapStats(type, lv), n = next ? G.trapStats(type, next) : null;
+    const row = (ic, name, a, bv, unit) => `<div class="st">${M.icon(ic)}<span>${name}</span><b>${a}${unit || ''}${n && bv !== a ? ` <em>→ ${bv}${unit || ''}</em>` : ''}</b></div>`;
+    let h = row('attack', '攻撃', fmt(s.dmg), n && fmt(n.dmg)) + row('rate', '連射', fmt(s.rate), n && fmt(n.rate), '/秒') + row('range', '射程', fmt(s.range), n && fmt(n.range), 'マス');
+    if (s.splash) h += row('area', '範囲', fmt(s.splash), n && fmt(n.splash), 'マス');
+    if (s.slow) h += row('slow', '減速', Math.round(s.slow * 100), n && Math.round(n.slow * 100), '%');
+    h += row('attack', 'DPS', fmt(s.dps), n && fmt(n.dps));
+    h += `<div class="st">${M.icon('air')}<span>対空</span><b class="${s.air ? 'ok' : 'ng'}">${s.air ? '○ あり' : '× 地上のみ'}</b></div>`;
+    h += `<div class="st">${M.icon('power')}<span>夜の電力</span><b>${s.nightPower}</b></div>`;
+    if (b) h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C<small>(投資 ${b.invested}C)</small></b></div><div class="st">${M.icon('kill')}<span>撃破数</span><b>${b.kills}</b></div>`;
+    else h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C</b></div>`;
+    return h;
+  };
+
+  // ---------- コスト表示 ----------
+  function costHtml(c, err) {
+    if (!c) return '';
+    let h = '';
+    if (c.ap) h += `<span class="cc ap${c.ap > 1 ? ' far' : ''}">${M.icon('ap')}${c.ap}</span>`;
+    if (c.money) h += `<span class="cc mo${G.money < c.money ? ' lack' : ''}">${M.icon('money')}${c.money}</span>`;
+    if (c.refund) h += `<span class="cc rf">${M.icon('money')}+${c.refund}</span>`;
+    if (c.fert) h += `<span class="cc${G.fert < c.fert ? ' lack' : ''}">${M.icon('fertilizer')}${c.fert}</span>`;
+    return h;
+  }
+
+  // ---------- そのマスでできること ----------
+  function E(o) { return Object.assign({ id: '', label: '', icon: 'info', key: '', cost: null, err: null, run: null, sub: null, note: '' }, o); }
+  function actE(tool, x, y, arg, label, icon, key, extra) {
+    return E(Object.assign({ id: tool, label, icon, key, cost: G.cost(tool, x, y, arg), err: G.check(tool, x, y, arg), run: () => G.act(tool, x, y, arg) }, extra || {}));
+  }
+  const soilMatch = (soil, crop) => soil >= C.crops[crop].soil;
+  function cropInfo(c) {
+    const cd = C.crops[c.crop], left = cd.days - c.days, rows = [];
+    const st = c.fsm.state;
+    if (st === 'ripe') rows.push({ ic: 'harvest', t: '完熟!収穫でタネ+' + cd.ripeSeeds, cls: 'good' });
+    else if (st === 'grown') rows.push({ ic: 'harvest', t: '収穫できる(あと1日で完熟)', cls: 'good' });
+    else rows.push({ ic: 'wait', t: `あと${left}日で収穫(${c.days}/${cd.days}日)` });
+    if (c.dry || !G.watered(c.x, c.y)) rows.push({ ic: 'water', t: '水が届かない → 育たない', cls: 'bad' });
+    else if (c.thirsty) rows.push({ ic: 'water', t: '浄水不足で育たなかった', cls: 'bad' });
+    else rows.push({ ic: 'water', t: '水やりOK' });
+    rows.push(c.soilAtPlant >= cd.soil ? { ic: 'fertilizer', t: '土が合う(' + C.soilNames[c.soilAtPlant] + ')' } : { ic: 'fertilizer', t: `土が合わない → 売値70%(好み: ${C.soilNames[cd.soil]})`, cls: 'bad' });
+    rows.push({ ic: 'money', t: `売値 ${G.price({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : C.poorSoilMult })}C` });
+    return rows;
+  }
+  function inSmell(x, y) { const r = G.smellRadius(); return G.pathPts.some(([px, py]) => Math.hypot(px - x, py - y) <= r); }
+  M.inSmell = inSmell;
+  function trapState(b) { return !b.connected ? { t: '電線なし(動かない)', cls: 'bad' } : b.shut ? { t: '電力切れで停止中', cls: 'bad' } : { t: '通電中', cls: 'good' }; }
+
+  // { title, sprite, rows:[{ic,t,cls}], radar:{type,lv,next}, entries:[...] }
+  M.entriesFor = function (x, y) {
+    const t = G.tile(x, y); if (!t) return null;
+    const fixed = G.fixedAt(x, y), day = G.phase === 'day';
+    const out = { x, y, title: '', sprite: null, rows: [], entries: [] };
+    const far = G.isFar(x, y);
+    if (fixed === 'house') {
+      out.title = '母屋'; out.sprite = 'house';
+      out.rows.push({ ic: 'hp', t: `HP ${G.houseHp}/${G.houseMax}`, cls: G.houseHp < 8 ? 'bad' : '' });
+      out.entries.push(E({ id: 'night', label: '夜にする', icon: 'night', key: 'N', err: day ? null : '今は昼じゃないメモ。', run: () => ui().cmd && ui().cmd('night') }));
+      out.entries.push(E({ id: 'guard', label: 'ロボ見張り: ' + (G.guardOn ? 'ON → OFF' : 'OFF → ON'), icon: 'attack', key: 'G', err: day ? null : '昼だけ切り替えられるメモ。', run: () => { G.guardOn = !G.guardOn; } }));
+      return out;
+    }
+    if (fixed === 'rocket') {
+      const rk = G.rocket;
+      out.title = '出荷ロケット'; out.sprite = 'rocket';
+      out.rows.push({ ic: 'rocket', t: rk.fsm.state === 'idle' ? '発射台で待機中' : `${rk.market ? rk.market.name : '市場'}へ(あと${rk.daysLeft}日)` });
+      out.rows.push({ ic: 'storage', t: `倉庫の野菜 ${G.storage.length}個(見込み ${G.rocketInfo().value}C〜)` });
+      out.entries.push(E({ id: 'rocket', label: '出荷', icon: 'rocket', key: 'L', cost: { ap: 1 }, note: '燃料' + C.rocket.fuel, err: G.checkRocket(), run: () => ui().openRocket && ui().openRocket() }));
+      return out;
+    }
+    if (fixed === 'cloner') {
+      out.title = '複製機'; out.sprite = 'cloner';
+      out.rows.push({ ic: 'clone', t: G.cloning ? '複製中(明日の朝に完成)' : `ロボ ${G.robots.length}体` });
+      out.entries.push(E({ id: 'clone', label: 'クローン作成', icon: 'clone', key: 'C', cost: { ap: 1, money: C.clone.cost }, note: '電力' + C.clone.power + '・翌朝からAP+' + C.apClone, err: G.checkClone(), run: () => G.makeClone() }));
+      return out;
+    }
+    if (t.type === 'path') { out.title = '敵の通り道'; out.rows.push({ ic: 'info', t: 'ここには何も置けないメモ。夜は敵がここを通る。' }); out.rows.push({ ic: 'slow', t: `今夜のバッタのにおい範囲: ${G.smellRadius()}マス`, cls: 'bad' }); return out; }
+    if (t.type === 'water') { out.title = '池'; out.rows.push({ ic: 'water', t: 'きれいな池。ここには何も置けないメモ。' }); return out; }
+    if (far) out.rows.push({ ic: 'ap', t: `母屋から遠い: 作業は AP+${C.rules.farExtraAp}`, cls: 'warn' });
+    if (t.b) {
+      const b = t.b, d = C.buildings[b.type];
+      out.title = d.name; out.sprite = b.type;
+      if (d.kind === 'trap') {
+        out.title += ` <span class="lv">Lv${b.lv}</span>`;
+        const ts = trapState(b); out.rows.unshift({ ic: 'power', t: ts.t, cls: ts.cls });
+        out.rows.push({ ic: 'kill', t: `撃破 ${b.kills} / DPS ${fmt(G.trapStats(b.type, b.lv).dps)}` });
+        out.radar = { type: b.type, lv: b.lv, next: b.lv < C.trapLevels.length ? b.lv + 1 : null };
+        out.entries.push(E({ id: 'info', label: '情報', icon: 'info', key: 'I', run: () => M.select(b), keep: false }));
+        const nx = b.lv < C.trapLevels.length ? G.trapStats(b.type, b.lv + 1) : null, cur = G.trapStats(b.type, b.lv);
+        out.entries.push(actE('upgrade', x, y, null, nx ? `強化 Lv${b.lv}→${b.lv + 1}` : '強化(最大)', 'upgrade', 'U',
+          { note: nx ? `攻撃 ${fmt(cur.dmg)}→${fmt(nx.dmg)}・連射 ${fmt(cur.rate)}→${fmt(nx.rate)}・射程 ${fmt(cur.range)}→${fmt(nx.range)}` + (cur.slow ? `・減速 ${Math.round(cur.slow * 100)}→${Math.round(nx.slow * 100)}%` : '') : '', preview: true }));
+        out.entries.push(E({ id: 'prio', label: '優先ターゲット', icon: 'target', key: 'T', note: C.priorities.find((p) => p[0] === b.priority)[1], sub: 'prio', b }));
+        out.entries.push(actE('demolish', x, y, null, '撤去', 'demolish', 'X'));
+      } else {
+        if (d.kind === 'pole') { out.rows.push(b.connected ? { ic: 'power', t: '電線につながっている', cls: 'good' } : { ic: 'power', t: '電線が届いていない', cls: 'bad' }); out.rows.push({ ic: 'range', t: `電線を${C.wireRange}マス延ばす` }); }
+        else if (d.kind === 'pipe') { out.rows.push(b.connected ? { ic: 'water', t: 'ろ過装置につながっている', cls: 'good' } : { ic: 'water', t: 'ろ過装置につながっていない', cls: 'bad' }); out.rows.push({ ic: 'range', t: `${C.rules.waterReach}マス以内の畑に水やり` }); }
+        else out.rows.push({ ic: 'info', t: d.note });
+        if (b.type === 'filter') out.rows.push({ ic: 'water', t: `浄水 ${G.water} / 水やり範囲 ${C.rules.waterReach}マス` });
+        if (b.type === 'refinery') out.entries.push(E({ id: 'refine', label: '精製', icon: 'refine', key: 'F', cost: { ap: 1 }, note: '安い野菜' + C.refine.maxItems + '個まで → 燃料', err: G.checkRefine(), run: () => G.refine() }));
+        out.entries.push(actE('demolish', x, y, null, '撤去', 'demolish', 'X'));
+      }
+      return out;
+    }
+    if (t.c) {
+      const c = t.c, cd = C.crops[c.crop], st = c.fsm.state;
+      out.title = cd.name; out.sprite = c.crop;
+      out.rows = cropInfo(c).concat(out.rows);
+      if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: st === 'ripe' ? 'タネ+' + cd.ripeSeeds : '' }));
+      if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネ+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
+      if (st === 'seed' || st === 'sprout' || st === 'grown') out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: c.soilAtPlant < cd.soil ? '土を良くして品質アップ' : '土を1段階良くする' }));
+      return out;
+    }
+    // 空き地
+    out.title = C.soilNames[t.soil]; out.tile = C.soilTiles[t.soil];
+    out.rows.unshift({ ic: 'water', t: G.watered(x, y) ? '水やりが届く' : '水やりが届かない(植えても育たない)', cls: G.watered(x, y) ? 'good' : 'warn' });
+    if (inSmell(x, y)) out.rows.push({ ic: 'slow', t: 'バッタのにおい範囲(今夜' + G.smellRadius() + 'マス)', cls: 'warn' });
+    if (t.soil === 0) out.entries.push(actE('till', x, y, null, '耕す', 'till', 'Q', { note: '荒れ地 → ふつう土' }));
+    else {
+      out.entries.push(E({ id: 'plant', label: 'タネまき', icon: 'plant', key: 'E', sub: 'plant', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
+      out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: t.soil < 3 ? C.soilNames[t.soil] + ' → ' + C.soilNames[t.soil + 1] : '' }));
+    }
+    out.entries.push(E({ id: 'build', label: '建設', icon: 'build', key: 'B', sub: 'build', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
+    return out;
+  };
+  M.subEntries = function (kind, x, y, parent) {
+    if (kind === 'plant') return Object.keys(C.crops).map((k, i) => {
+      const c = C.crops[k], ok = soilMatch(G.tile(x, y).soil, k);
+      return actE('plant', x, y, k, c.name, 'seed', String(i + 1), { sprite: k, count: G.seeds[k], note: `${c.days}日・${c.price}C・${C.soilNames[c.soil]}${ok ? '' : '(土が合わない)'}`, warn: !ok });
+    });
+    if (kind === 'build') return C.buildMenu.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : '0', { sprite: k, type: k }));
+    if (kind === 'prio') return C.priorities.map(([p, name], i) => E({ id: 'prio-' + p, label: name, icon: 'target', key: String(i + 1), checked: parent.b.priority === p, note: { first: '母屋に一番近い敵', strong: 'HPが一番多い敵', near: 'ワナに一番近い敵' }[p], run: () => G.setPriority(parent.b, p) }));
+    return [];
+  };
+
+  // ---------- 右クリックメニュー(DOM) ----------
+  let cur = null;   // { x, y, data, sub, subKind, subData, hoverType }
+  const box = () => $('ctx');
+  M.isOpen = () => !!cur;
+  M.current = () => cur;
+  function stageXY(cx, cy) { const r = $('stage').getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top, w: r.width, h: r.height }; }
+  M.open = function (x, y, clientX, clientY) {
+    const data = M.entriesFor(x, y); if (!data) return;
+    const had = !!cur;
+    cur = { x, y, data, cx: clientX, cy: clientY, sub: null };
+    M.hideTip();
+    renderMenu(true);
+    if (!had) G.sfx('ui_open');
+  };
+  M.close = function (silent) {
+    if (!cur) return;
+    cur = null; const b = box(); b.innerHTML = ''; b.className = 'hidden';
+    if (ui().setPreview) ui().setPreview(null);
+    if (!silent) G.sfx('ui_close');
+  };
+  M.refresh = function () { if (cur) { cur.data = M.entriesFor(cur.x, cur.y); renderMenu(false); } };
+  function entryHtml(e, i, isSub) {
+    const dis = !!e.err && !e.hint;
+    const cls = ['mi', dis ? 'dis' : '', e.hint ? 'hint' : '', e.sub ? 'has-sub' : '', e.checked ? 'checked' : '', e.warn ? 'warnrow' : '', cur && cur.sub === i && !isSub ? 'open' : ''].join(' ');
+    const ic = e.sprite ? M.sprite(e.sprite) : M.icon(e.icon);
+    const count = e.count != null ? `<span class="cnt">×${e.count}</span>` : '';
+    return `<div class="${cls}" data-i="${i}">${ic}<span class="lb"><span class="nm">${e.checked ? '● ' : ''}${esc(e.label)}${count}</span>${e.note ? `<small class="nt">${esc(e.note)}</small>` : ''}${dis || e.hint ? `<small class="why">${esc(e.err)}</small>` : ''}</span>` +
+      `<span class="costs">${costHtml(e.cost)}</span>${e.key ? `<kbd>${e.key}</kbd>` : ''}${e.sub ? '<span class="arr">▶</span>' : ''}</div>`;
+  }
+  function renderMenu(fresh) {
+    const b = box(), d = cur.data;
+    let h = `<div class="menu${fresh ? ' anim' : ''}"><div class="mh">${d.sprite ? M.sprite(d.sprite, 'big') : d.tile ? tileIcon(d.tile) : ''}<div class="mt"><b>${d.title}</b><span class="xy">(${d.x}, ${d.y})</span></div></div>`;
+    if (d.rows.length) h += '<div class="rows">' + d.rows.map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('') + '</div>';
+    if (d.radar) h += `<div class="mrad">${M.radar(G.radar(G.trapStats(d.radar.type, d.radar.lv)), d.radar.next ? G.radar(G.trapStats(d.radar.type, d.radar.next)) : null, 124, { cls: 'small' })}</div>`;
+    if (d.entries.length) h += '<div class="items">' + d.entries.map((e, i) => entryHtml(e, i)).join('') + '</div>';
+    else if (!d.rows.length) h += '<div class="empty">ここでできることはないメモ。</div>';
+    h += '<div class="mf">右クリック: メニュー  Esc: 閉じる</div></div>';
+    if (cur.sub != null) h += subHtml();
+    b.innerHTML = h; b.className = '';
+    // 位置: カーソルの右下。はみ出すなら反対側へ
+    const m = b.querySelector('.menu'), st = stageXY(cur.cx, cur.cy);
+    const mw = m.offsetWidth || 240, mh = m.offsetHeight || 200;
+    let x = st.x + 4, y = st.y + 4, ox = 'left', oy = 'top';
+    if (x + mw > st.w - 4) { x = st.x - mw - 4; ox = 'right'; }
+    if (y + mh > st.h - 4) { y = Math.max(4, st.h - mh - 4); oy = 'bottom'; }
+    x = Math.max(4, x);
+    m.style.left = x + 'px'; m.style.top = y + 'px'; m.style.transformOrigin = ox + ' ' + oy;
+    cur.mx = x; cur.my = y; cur.mw = mw;
+    const f = b.querySelector('.flyout');
+    if (f) placeFlyout(f, m);
+    wire(b);
+    if (fresh) M.animateRadars(m);
+  }
+  function tileIcon(name) {
+    const u = spriteUrl('tile.' + name);
+    return u ? `<i class="spr big" style="background-image:url(${u})"></i>` : `<i class="spr big fb" style="--c:${({ waste: '#5a3d50', plain: '#7a4f38', rich: '#5a3a2c', best: '#3c2a40' })[name]}"></i>`;
+  }
+  function placeFlyout(f, m) {
+    const st = $('stage').getBoundingClientRect();
+    const item = m.querySelector(`.mi[data-i="${cur.sub}"]`);
+    const fw = f.offsetWidth || 300, fh = f.offsetHeight || 200;
+    let x = cur.mx + cur.mw - 2;
+    if (x + fw > st.width - 4) x = cur.mx - fw + 2;
+    let y = cur.my + (item ? item.offsetTop : 0) - 6;
+    if (y + fh > st.height - 4) y = Math.max(4, st.height - fh - 4);
+    f.style.left = Math.max(4, x) + 'px'; f.style.top = y + 'px';
+  }
+  function subHtml() {
+    const e = cur.data.entries[cur.sub];
+    cur.subData = M.subEntries(e.sub, cur.x, cur.y, e);
+    if (e.sub === 'build') {
+      const cards = cur.subData.map((s, i) => `<div class="bc mi${s.err ? ' dis' : ''}${cur.hoverType === s.type ? ' hov' : ''}" data-s="${i}">${M.sprite(s.type, 'big')}<span class="nm">${esc(s.label)}</span><span class="pr">${C.buildings[s.type].kind === 'trap' && !G.unlocked.includes(s.type) ? '未解放' : C.buildings[s.type].cost + 'C'}</span><kbd>${s.key}</kbd></div>`).join('');
+      return `<div class="flyout build anim"><div class="grid">${cards}</div><div class="detail">${buildDetail(cur.hoverType)}</div></div>`;
+    }
+    return `<div class="flyout anim">${cur.subData.map((s, i) => entryHtml(s, i, true).replace('data-i=', 'data-s=')).join('')}</div>`;
+  }
+  // 建物の詳細(ワナならレーダーチャート)
+  function buildDetail(type) {
+    if (!type) return '<div class="hintline">建物にマウスを乗せると性能が出るメモ</div>';
+    const d = C.buildings[type], s = cur.subData.find((q) => q.type === type);
+    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b><span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
+    if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(G.radar(G.trapStats(type, 1)), null, 112, { cls: 'small' })}<div class="stats">${M.trapStatsHtml(type, 1)}</div></div>`;
+    if (s && s.err) h += `<div class="why">${esc(s.err)}</div>`;
+    return h;
+  }
+  function wire(b) {
+    b.querySelectorAll('.menu .mi').forEach((el) => {
+      const i = +el.getAttribute('data-i'), e = cur.data.entries[i];
+      el.onmouseenter = () => {
+        G.sfx('ui_hover', { volume: 0.4 });
+        if (e.preview) b.querySelector('.menu').classList.add('show-pv'); else b.querySelector('.menu').classList.remove('show-pv');
+        if (e.sub && cur.sub !== i) { cur.sub = i; cur.hoverType = null; renderMenu(false); }
+        else if (!e.sub && cur.sub != null) { cur.sub = null; renderMenu(false); }
+        setPreviewFor(e);
+      };
+      el.onclick = (ev) => { ev.stopPropagation(); runEntry(e, i); };
+    });
+    b.querySelectorAll('.flyout .mi').forEach((el) => {
+      const i = +el.getAttribute('data-s'), s = cur.subData[i];
+      el.onmouseenter = () => {
+        G.sfx('ui_hover', { volume: 0.3 });
+        if (s.type && cur.hoverType !== s.type) {
+          cur.hoverType = s.type;
+          b.querySelectorAll('.flyout .bc').forEach((c) => c.classList.toggle('hov', c === el));
+          const det = b.querySelector('.flyout .detail'); det.innerHTML = buildDetail(s.type); M.animateRadars(det); placeFlyout(b.querySelector('.flyout'), b.querySelector('.menu'));
+        }
+        setPreviewFor(s);
+      };
+      el.onclick = (ev) => { ev.stopPropagation(); runSub(s); };
+    });
+  }
+  function setPreviewFor(e) {
+    if (!ui().setPreview) return;
+    if (e.type) ui().setPreview({ build: e.type, x: cur.x, y: cur.y });
+    else if (e.id === 'plant' || (e.id === 'build' && false)) ui().setPreview({ water: true });
+    else if (e.sub === 'build') ui().setPreview({ water: false, power: true });
+    else ui().setPreview(null);
+  }
+  function runEntry(e, i) {
+    if (e.sub) { if (e.err) { G.toast(e.err, 'err'); return; } cur.sub = cur.sub === i ? null : i; renderMenu(false); return; }
+    if (e.hint) return;
+    if (e.err) { G.toast(e.err, 'err'); shakeItem(i); return; }
+    M.close(true);
+    if (e.run) e.run();
+  }
+  function runSub(s) {
+    if (s.err) { G.toast(s.err, 'err'); return; }
+    M.close(true);
+    if (s.run) s.run();
+  }
+  function shakeItem(i) { const el = box().querySelector(`.menu .mi[data-i="${i}"]`); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } }
+  // キー操作(メニューが開いている時)。使ったら true
+  M.key = function (ev) {
+    if (!cur) return false;
+    const k = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+    if (k === 'Escape') { if (cur.sub != null) { cur.sub = null; renderMenu(false); } else M.close(); return true; }
+    if (cur.sub != null && cur.subData) { const s = cur.subData.find((q) => q.key === k); if (s) { runSub(s); return true; } }
+    const i = cur.data.entries.findIndex((e) => e.key === k);
+    if (i >= 0) { runEntry(cur.data.entries[i], i); return true; }
+    return /^[A-Z0-9]$/.test(k); // メニュー中はほかのショートカットを止める
+  };
+  M.contains = (el) => { const b = box(); return !!(b && el && b.contains && b.contains(el)); };
+
+  // ---------- マスの情報カード(ツールチップ) ----------
+  let tipKey = '', tipT = 0;
+  M.hideTip = function () { const t = $('tip'); if (t) t.className = 'hidden'; tipKey = ''; };
+  M.tip = function (dt, hover, mouse) {
+    const tip = $('tip');
+    if (!hover || cur || !mouse || G.phase === 'title' || G.phase === 'over' || G.phase === 'reward' || G.modalOpen) { M.hideTip(); tipT = 0; return; }
+    const tool = ui().tool, arg = ui().toolArg;
+    const key = hover.x + ',' + hover.y + '|' + tool + '|' + arg;
+    if (key !== tipKey) { tipKey = key; tipT = 0; tip.className = 'hidden'; }
+    tipT += dt;
+    if (tipT < 0.25) return;
+    // 0.25 秒ごとに中身を更新
+    if (tip.className === 'hidden' || Math.floor(tipT * 4) !== Math.floor((tipT - dt) * 4)) {
+      const d = M.entriesFor(hover.x, hover.y); if (!d) return;
+      let h = `<div class="th">${d.sprite ? M.sprite(d.sprite) : ''}<b>${d.title}</b></div>`;
+      h += d.rows.slice(0, 5).map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('');
+      if (tool && G.phase === 'day') {
+        const err = G.check(tool, hover.x, hover.y, arg), cost = G.cost(tool, hover.x, hover.y, arg);
+        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
+      } else if (d.entries.length) h += `<div class="tfoot">右クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
+      tip.innerHTML = h;
+      const wasHidden = tip.className === 'hidden';
+      tip.className = wasHidden ? 'in' : '';
+      const st = stageXY(mouse.x, mouse.y), w = tip.offsetWidth || 180, hh = tip.offsetHeight || 80;
+      let x = st.x + 16, y = st.y + 18;
+      if (x + w > st.w - 4) x = st.x - w - 12;
+      if (y + hh > st.h - 4) y = st.y - hh - 10;
+      tip.style.left = Math.max(4, x) + 'px'; tip.style.top = Math.max(4, y) + 'px';
+    }
+  };
+
+  // ---------- ワナの情報パネル ----------
+  let sel = null, selKey = '', selRadarKey = '';
+  M.selected = () => sel;
+  M.select = function (b) { sel = b; selKey = ''; selRadarKey = ''; G.sfx('ui_open'); M.updateInfo(true); };
+  M.deselect = function () { if (!sel) return; sel = null; const p = $('info'); p.className = 'hidden'; p.innerHTML = ''; G.sfx('ui_close'); };
+  M.updateInfo = function () {
+    const p = $('info');
+    if (sel && (!G.tile(sel.x, sel.y) || G.tile(sel.x, sel.y).b !== sel || G.phase === 'title' || G.phase === 'over')) { sel = null; p.className = 'hidden'; return; }
+    if (!sel) return;
+    const b = sel, d = C.buildings[b.type], maxLv = C.trapLevels.length;
+    const upErr = G.check('upgrade', b.x, b.y), dmErr = G.check('demolish', b.x, b.y), uc = G.upgradeCost(b);
+    const key = [b.lv, b.kills, b.priority, b.connected, b.shut, G.money, G.ap, G.phase, upErr, dmErr].join('|');
+    if (key === selKey) return; selKey = key;
+    const rk = b.type + b.lv;
+    const ts = trapState(b);
+    const stars = '★'.repeat(b.lv) + '☆'.repeat(maxLv - b.lv);
+    const prio = C.priorities.map(([q, name]) => `<button class="seg${b.priority === q ? ' on' : ''}" data-p="${q}">${name}</button>`).join('');
+    const head = `<div class="ih">${M.sprite(b.type, 'big')}<div><b>${d.name}</b><span class="stars">${stars}</span><div class="row ${ts.cls}">${M.icon('power')}<span>${ts.t}</span></div></div><button class="x" title="閉じる (Esc)">×</button></div>`;
+    const body = `<div class="ibody"><div class="irad"></div><div class="stats">${M.trapStatsHtml(b.type, b.lv, null, b)}</div></div>` +
+      `<div class="prio"><span>${M.icon('target')}優先ターゲット</span><div class="segs">${prio}</div></div>` +
+      `<div class="ibtn"><button class="up${upErr ? ' dis' : ''}" title="${esc(upErr || '')}">${M.icon('upgrade')}${b.lv < maxLv ? `強化 Lv${b.lv + 1} <span class="cc mo">${M.icon('money')}${uc}</span>` : '最大レベル'}<kbd>U</kbd></button>` +
+      `<button class="dm${dmErr ? ' dis' : ''}" title="${esc(dmErr || '')}">${M.icon('demolish')}撤去 <span class="cc rf">+${G.refund(b)}C</span><kbd>X</kbd></button></div>` +
+      (upErr && b.lv < maxLv ? `<div class="why">${esc(upErr)}</div>` : '');
+    const oldRad = p.querySelector('.irad');
+    const keepRad = selRadarKey === rk && oldRad ? oldRad.innerHTML : null;
+    p.innerHTML = head + body; p.className = keepRad ? '' : 'in';
+    const rad = p.querySelector('.irad');
+    if (keepRad) rad.innerHTML = keepRad;
+    else { selRadarKey = rk; rad.innerHTML = M.radar(G.radar(G.trapStats(b.type, b.lv)), b.lv < maxLv ? G.radar(G.trapStats(b.type, b.lv + 1)) : null, 136); M.animateRadars(rad); }
+    p.querySelector('.x').onclick = () => M.deselect();
+    p.querySelectorAll('.seg').forEach((s) => (s.onclick = () => { G.setPriority(b, s.getAttribute('data-p')); selKey = ''; M.updateInfo(); }));
+    const up = p.querySelector('.up');
+    up.onmouseenter = () => p.classList.add('show-pv'); up.onmouseleave = () => p.classList.remove('show-pv');
+    up.onclick = () => { if (upErr) G.toast(upErr, 'err'); else { G.act('upgrade', b.x, b.y); selKey = ''; M.updateInfo(); } };
+    p.querySelector('.dm').onclick = () => { if (dmErr) G.toast(dmErr, 'err'); else { G.act('demolish', b.x, b.y); M.deselect(); } };
+  };
+  M.infoKey = function (ev) {
+    if (!sel) return false;
+    const k = ev.key.toUpperCase();
+    if (ev.key === 'Escape') { M.deselect(); return true; }
+    if (k === 'U') { if (!G.act('upgrade', sel.x, sel.y)) return true; selKey = ''; M.updateInfo(); return true; }
+    if (k === 'X') { if (G.act('demolish', sel.x, sel.y)) M.deselect(); return true; }
+    if (k === 'T') { const ps = C.priorities.map((p) => p[0]); G.setPriority(sel, ps[(ps.indexOf(sel.priority) + 1) % ps.length]); selKey = ''; M.updateInfo(); return true; }
+    return false;
+  };
+
+  // ---------- 建設ボタンにマウスを乗せた時の性能カード ----------
+  M.buildPop = function (btn, type) {
+    const p = $('bpop'); if (!p) return;
+    const d = C.buildings[type];
+    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b><span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
+    if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(G.radar(G.trapStats(type, 1)), G.radar(G.trapStats(type, 3)), 120)}<div class="stats">${M.trapStatsHtml(type, 1)}<div class="st lvnote"><span>点線 = Lv3まで強化した時</span></div></div></div>`;
+    if (d.kind === 'trap' && !G.unlocked.includes(type)) h += '<div class="why">未解放: シーズン報酬で設計図がもらえるメモ</div>';
+    p.innerHTML = h; p.className = 'in show-pv';
+    const st = $('stage').getBoundingClientRect(), r = btn.getBoundingClientRect();
+    const w = p.offsetWidth || 300;
+    p.style.left = Math.max(4, Math.min(st.width - w - 4, r.left - st.left + r.width / 2 - w / 2)) + 'px';
+    p.style.top = 'auto';
+    p.style.bottom = Math.max(4, st.height - (r.top - st.top) + 8) + 'px'; // ボタンの上(ステージの外なら下端)
+    M.animateRadars(p);
+  };
+  M.hideBuildPop = function () { const p = $('bpop'); if (p) { p.className = 'hidden'; p.innerHTML = ''; } };
+})();

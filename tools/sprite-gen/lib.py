@@ -114,3 +114,63 @@ def sparkle(c, x, y, big=False, col='h', core='w'):
     if big:
         for a, b in [(2,0),(-2,0),(0,2),(0,-2)]: c.px(x+a, y+b, 'y')
     return c
+
+# ---------------- animation helpers ----------------
+def scale(cv, sx, sy, ax=None, ay=None):
+    """nearest-neighbour scale about anchor (default bottom centre) -> squash & stretch"""
+    ax = cv.w / 2 if ax is None else ax; ay = cv.h if ay is None else ay
+    c = Cv(cv.w, cv.h)
+    for y in range(cv.h):
+        for x in range(cv.w):
+            u = (x + .5 - ax) / sx + ax; v = (y + .5 - ay) / sy + ay
+            c.g[y][x] = cv.get(math.floor(u), math.floor(v))
+    return c
+
+def rotate(cv, deg, cx=None, cy=None):
+    cx = cv.w / 2 if cx is None else cx; cy = cv.h / 2 if cy is None else cy
+    a = math.radians(deg); ca, sa = math.cos(a), math.sin(a)
+    c = Cv(cv.w, cv.h)
+    for y in range(cv.h):
+        for x in range(cv.w):
+            dx, dy = x + .5 - cx, y + .5 - cy
+            u = ca * dx + sa * dy + cx; v = -sa * dx + ca * dy + cy
+            c.g[y][x] = cv.get(math.floor(u), math.floor(v))
+    return c
+
+def strip_outline(cv, c='k'):
+    return cv.recolor({c: '.'})
+
+def dots(c, pts, col):
+    for p in pts:
+        if len(p) == 3: c.px(p[0], p[1], p[2])
+        else: c.px(p[0], p[1], col)
+    return c
+
+def cloud(w, h, cx, cy, r, cols=('w', 'g'), edge='G', seed=0, holes=0.0):
+    """soft smoke cloud: 3-5 overlapping blobs, optional dissolve holes"""
+    rnd = random.Random(seed)
+    c = Cv(w, h)
+    if r < .8:
+        c.px(cx, cy, cols[1]); return c
+    blobs = [(0, 0, 1.0), (-.7, .3, .7), (.7, .35, .65), (-.3, -.5, .6), (.45, -.4, .55)]
+    for ox, oy, rr in blobs:
+        c.ell(cx + ox * r, cy + oy * r, rr * r, rr * r, cols[0], shade=cols[1])
+    if holes and any(ch != "." for r in c.g for ch in r):   # dissolve in clusters (bites out of the cloud), not speckle
+        cells = [(x, y) for y in range(h) for x in range(w) if c.g[y][x] != '.']
+        n = int(len(cells) * holes / 5) + 1
+        for _ in range(n):
+            x, y = rnd.choice(cells)
+            c.erase_circle(x + .5 + rnd.uniform(-.5, .5), y + .5, 1.3 + rnd.random() * .6)
+        # drop orphan pixels
+        for y in range(h):
+            for x in range(w):
+                if c.g[y][x] != '.' and all(c.get(x + a, y + b) == '.' for a, b in ((1,0),(-1,0),(0,1),(0,-1))): c.g[y][x] = '.'
+    if edge: c.outline(edge)
+    return c
+
+def ring(c, cx, cy, r, col, step=24, ry=None):
+    ry = r if ry is None else ry
+    for i in range(step):
+        a = i / step * 2 * math.pi
+        c.px(cx + math.cos(a) * r, cy + math.sin(a) * ry, col)
+    return c

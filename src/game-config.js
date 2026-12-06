@@ -58,15 +58,47 @@ SF.CFG = {
   buildings: {
     solar:     { name: 'ソーラー発電所', kind: 'facility', cost: 80,  gen: 8, source: true, note: '昼に電力+8' },
     battery:   { name: '蓄電池',         kind: 'facility', cost: 60,  cap: 20, source: true, note: '電力を20まで貯める' },
-    filter:    { name: '水ろ過装置',     kind: 'facility', cost: 70,  power: 2, water: 8, note: '電力2/日で浄水+8/日' },
+    filter:    { name: '水ろ過装置',     kind: 'facility', cost: 70,  power: 2, water: 8, note: '電力2/日で浄水+8/日。4マス以内の畑に水やり' },
     refinery:  { name: '精製機',         kind: 'facility', cost: 100, note: '野菜→燃料' },
     generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },
     pole:      { name: '電柱',           kind: 'pole',     cost: 15,  note: '電線を4マス延ばす' },
-    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, nightPower: 1, fx: 'fx.splash' },
-    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  slow: 0.3, interval: 1.5, range: 2, nightPower: 1, fx: 'fx.spark' },
-    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, splash: 1, interval: 2.0, range: 3, nightPower: 3, fx: 'fx.poison' },
+    pipe:      { name: 'パイプ',         kind: 'pipe',     cost: 10,  note: '水やりの届く範囲を4マス延ばす' },
+    // ---- ワナ(TRAP_STATS.md)。air=対空(カラスに当たるか)、proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
+    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, air: true,  proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスにも当たる' },
+    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  interval: 1.5, range: 2, splash: 0, slow: 0.3, nightPower: 1, air: true,  proj: 'pulse', slowTime: 1.8, fx: 'fx.shock', note: '光で周りの敵をまとめて遅くする(ダメージなし)' },
+    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, interval: 2.0, range: 3, splash: 1, slow: 0,   nightPower: 3, air: false, proj: 'shell', projTime: 0.6, fx: 'fx.poison', note: '砲弾で範囲攻撃。空のカラスには当たらない' },
   },
-  buildMenu: ['solar', 'battery', 'filter', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
+  // ワナの強化(Lv1〜3)。costMul=建設費に対する強化費、dmg/rate=倍率、range/slow/splash=足し算
+  trapLevels: [
+    { lv: 1, costMul: 0,   dmg: 1,   rate: 1,    range: 0,   slow: 0,   splash: 0 },
+    { lv: 2, costMul: 0.8, dmg: 1.5, rate: 1.15, range: 0.5, slow: 0.1, splash: 0.25 },
+    { lv: 3, costMul: 1.2, dmg: 2.2, rate: 1.3,  range: 1,   slow: 0.2, splash: 0.5 },
+  ],
+  demolishRefund: 0.5,        // 撤去したときに戻るお金(建設費+強化費の割合)
+  // レーダーチャートの評価値(0〜5)の計算に使う「5点満点の実数値」
+  radarMax: { dmg: 25, rate: 2, range: 4, area: 1.5, slow: 0.5, power: 5 }, // power: この消費で省エネ0点
+  priorities: [['first', '先頭'], ['strong', '最強'], ['near', '最寄り']], // ワナの優先ターゲット
+  defaultPriority: 'first',
+
+  // ---- 遠い畑のルール(遠くの畑が得すぎないように) ----
+  rules: {
+    smellBase: 3,             // バッタが作物のにおいをかぎつける距離(マス)= 3 + 0.5×日、最大12
+    smellPerDay: 0.5,
+    smellMax: 12,
+    waterReach: 4,            // ろ過装置・パイプから水やりが届くマス数(届かない作物は育たない)
+    pipeLink: 4,              // パイプどうし・ろ過装置とパイプがつながる距離
+    farDist: 5,               // 母屋からこのマス数(縦横の合計)より遠い場所の作業は
+    farExtraAp: 1,            //   AP がこれだけ多くかかる
+  },
+
+  // ---- 演出 ----
+  juice: {
+    shakeExplosion: 2.5,      // 画面のゆれ(ピクセル)
+    shakeHouse: 3,
+    shakeBoss: 5,
+    typeSpeed: 40,            // メモリのセリフの文字送り(文字/秒)
+  },
+  buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
 
   // ---- 資源の売り買い ----
   fertPrice: 15,              // 肥料の値段(市場で購入)
@@ -94,7 +126,6 @@ SF.CFG = {
   spawnInterval: 1.4,         // 出現間隔(秒)
   eatTime: 1.5,               // 作物を食べるのにかかる秒数
   houseHitTime: 1.0,          // 母屋をかじるのにかかる秒数
-  bugSmell: 5,                // バッタが道から作物に寄り道する距離(マス)
   crowMaxEats: 2,             // カラスが食べる作物の数
   // 日ごとの敵の数
   wave(day) {

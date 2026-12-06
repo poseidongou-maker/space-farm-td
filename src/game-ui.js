@@ -1,18 +1,24 @@
-// 描画・入力・HUD・ダイアログ・デバッグ・自動テスト。
+// 描画・入力・HUD・ツールバー・ダイアログ・デバッグ・自動テスト。
+// 右クリックメニュー/情報カード/レーダーは game-menu.js、粒子や空の色は game-fx.js。
 (function () {
-  const SF = window.SF, C = SF.CFG, G = SF.game;
+  const SF = window.SF, C = SF.CFG, G = SF.game, FX = SF.fx, MN = SF.menu;
   const T = C.TILE;
   const $ = (id) => document.getElementById(id);
   const cv = $('cv'), ctx = cv.getContext('2d');
   const ui = $('ui'), uctx = ui.getContext('2d');
+  const top = $('top'), tctx = top.getContext('2d');
   const Q = new URLSearchParams(location.search);
   let S = 2;                       // 拡大率
   let tool = null, toolArg = null; // 選択中の道具
   let hover = null;                // マウス下のマス
+  let mouse = null;                // マウスの画面座標
+  let preview = null;              // メニューから「置いたらどうなるか」を見せる { build, x, y } / { water } / { power }
+  let nightHover = false;          // 「夜にする」にマウスが乗っている
   let showFsm = Q.has('debug') || Q.has('labels');
   let clock = 0;
   const errors = (SF.errors = []);
   window.addEventListener('error', (e) => { errors.push(String(e.message)); });
+  const sfx = (n, o) => G.sfx(n, o);
 
   // ---------- 座標 ----------
   const px = (x) => Math.round(x * T);
@@ -23,13 +29,13 @@
     robot: '#e09a3c', clone: '#c8b04a', guide: '#80f0ff', turnip: '#efe6ff', corn: '#f0d040', tomato: '#ff5060', melon: '#80ffd0',
     bug: '#7cd04a', beetle: '#5a6aa8', crow: '#463a66', queen: '#c0ff40', sprinkler: '#4aa0ff', scarecrow: '#ffb040', tractor: '#d04a3a',
     rocket: '#e0e0f0', solar: '#3060c0', battery: '#50d080', filter: '#60c0e0', refinery: '#a07050', cloner: '#c070e0', house: '#d08860',
-    generator: '#806040', pole: '#a0a0a0',
+    generator: '#806040', pole: '#a0a0a0', pipe: '#5a8ab8',
   };
   function fallback(variant, state, t, x, y, flip) {
     let col = FB[variant] || '#f0f', w = 10, h = 11, dy = 0, alpha = 1;
     if (variant === 'house') { w = 28; h = 22; }
     if (variant === 'queen') { w = 22; h = 16; }
-    if (variant === 'rocket') { w = 8; h = 26; if (state === 'launch') dy = -t * 60; if (state === 'land') dy = -Math.max(0, 1 - t) * 60; }
+    if (variant === 'rocket') { w = 8; h = 26; }
     if (variant === 'pole') { w = 3; h = 14; }
     if (['turnip', 'corn', 'tomato', 'melon'].includes(variant)) {
       [w, h] = ({ seed: [4, 2], sprout: [4, 5], grown: [9, 9], ripe: [11, 11], eaten: [8, 3] })[state] || [w, h];
@@ -45,7 +51,6 @@
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#0006'; ctx.fillRect(x - w / 2, y - 2, w, 2);
     ctx.fillStyle = col; ctx.fillRect(Math.round(x - w / 2), Math.round(y - h + dy), w, h);
-    // 目(生き物)
     if (['robot', 'clone', 'guide', 'bug', 'beetle', 'crow', 'queen'].includes(variant) && state !== 'die') {
       ctx.fillStyle = variant === 'robot' || variant === 'clone' || variant === 'guide' ? '#2a2232' : '#ff3030';
       const ex = flip ? x - w / 2 + 2 : x + w / 2 - 4;
@@ -66,7 +71,7 @@
   const TILE_FB = { waste: '#5a3d50', plain: '#7a4f38', rich: '#5a3a2c', best: '#3c2a40', path: '#b09078', water: '#305e98' };
   function drawTile(name, tx, ty) {
     const ref = 'tile.' + name, x = tx * T, y = C.TOP + ty * T;
-    if (SF.getAnim(ref)) { SF.drawSprite(ctx, ref, 0, x + 8, y + 16); return; }
+    if (SF.getAnim(ref)) { SF.drawSprite(ctx, ref, clock, x + 8, y + 16); return; }
     ctx.fillStyle = TILE_FB[name]; ctx.fillRect(x, y, T, T);
     ctx.fillStyle = '#0000001a'; ctx.fillRect(x, y + 15, T, 1); ctx.fillRect(x + 15, y, 1, T);
     if (name === 'rich' || name === 'best') { ctx.fillStyle = name === 'best' ? '#d0a0ff' : '#a07a50'; ctx.fillRect(x + 4, y + 5, 1, 1); ctx.fillRect(x + 11, y + 10, 1, 1); }
@@ -74,89 +79,228 @@
     if (name === 'waste') { ctx.fillStyle = '#6e4c63'; ctx.fillRect(x + 3, y + 4, 2, 1); ctx.fillRect(x + 10, y + 11, 3, 1); }
     if (name === 'water') { ctx.fillStyle = '#5a90d0'; ctx.fillRect(x + 3 + ((clock * 4) | 0) % 8, y + 6, 4, 1); }
   }
+  // スプライトがあれば描いて true
+  function spr(ref, x, y, flip) { if (!SF.getAnim(ref)) return false; SF.drawSprite(ctx, ref, clock, x, y, 1, flip); return true; }
+
+  // ---------- 範囲の表示(マスの塗り + 境界線) ----------
+  function region(inside, fill, edge, dash) {
+    ctx.fillStyle = fill;
+    for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) if (inside(x, y)) ctx.fillRect(x * T, C.TOP + y * T, T, T);
+    if (!edge) return;
+    ctx.fillStyle = edge;
+    const on = (x, y) => x >= 0 && y >= 0 && x < C.COLS && y < C.ROWS && inside(x, y);
+    for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) {
+      if (!inside(x, y)) continue;
+      const X = x * T, Y = C.TOP + y * T;
+      for (let i = 0; i < T; i += dash ? 3 : T) {
+        const L = dash ? 2 : T;
+        if (!on(x, y - 1)) ctx.fillRect(X + i, Y, L, 1);
+        if (!on(x, y + 1)) ctx.fillRect(X + i, Y + T - 1, L, 1);
+        if (!on(x - 1, y)) ctx.fillRect(X, Y + i, 1, L);
+        if (!on(x + 1, y)) ctx.fillRect(X + T - 1, Y + i, 1, L);
+      }
+    }
+  }
+  const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+  function waterCover(extra) {
+    const nodes = (G.waterNodes || []).slice();
+    if (extra) nodes.push(extra);
+    return (x, y) => nodes.some((n) => dist(n.x, n.y, x, y) <= C.rules.waterReach + 0.01);
+  }
+  function powerCover(extra) {
+    const nodes = G.powerNodes();
+    if (extra) nodes.push(extra);
+    return (x, y) => nodes.some((n) => dist(n.x, n.y, x, y) <= C.wireRange + 0.01);
+  }
+  let smellCache = { key: '', grid: null };
+  function smellCover() {
+    const r = G.smellRadius(), key = G.day + '|' + r;
+    if (smellCache.key !== key) {
+      const grid = [];
+      for (let y = 0; y < C.ROWS; y++) { const row = []; for (let x = 0; x < C.COLS; x++) row.push(G.tile(x, y).type !== 'path' && G.pathPts.some(([a, b]) => Math.hypot(a - x, b - y) <= r)); grid.push(row); }
+      smellCache = { key, grid };
+    }
+    return (x, y) => smellCache.grid[y][x];
+  }
+  function rangeCircle(x, y, r, col, fill) {
+    ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px(x), C.TOP + y * T, r * T, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    ctx.stroke();
+  }
+  // 今どの範囲を見せるか
+  function overlays() {
+    const day = G.phase === 'day';
+    const b = tool === 'build' ? toolArg : preview && preview.build;
+    const at = tool === 'build' ? hover : preview && preview.build ? { x: preview.x, y: preview.y } : null;
+    const hb = hover && G.tile(hover.x, hover.y) && G.tile(hover.x, hover.y).b;
+    const kind = b && C.buildings[b] && C.buildings[b].kind;
+    const water = (day && (tool === 'plant' || b === 'filter' || b === 'pipe' || (preview && preview.water))) || (!tool && hb && (hb.type === 'filter' || hb.type === 'pipe'));
+    const power = (day && (kind === 'trap' || kind === 'pole' || (preview && preview.power))) || (!tool && hb && hb.type === 'pole');
+    if (water) {
+      let extra = null;
+      if (at && (b === 'filter' || (b === 'pipe' && (G.waterNodes || []).some((n) => dist(n.x, n.y, at.x, at.y) <= C.rules.pipeLink + 0.01)))) extra = { x: at.x, y: at.y };
+      const base = waterCover(null);
+      region(base, 'rgba(80,170,255,0.20)', 'rgba(150,210,255,0.85)');
+      if (extra) { const ex = waterCover(extra); region((x, y) => ex(x, y) && !base(x, y), 'rgba(120,220,255,0.30)', null); }
+      if (b === 'pipe' && at && !extra) rangeCircle(at.x + 0.5, at.y + 0.5, C.rules.pipeLink, '#ff8080a0');
+    }
+    if (power) {
+      const base = powerCover(null);
+      region(base, 'rgba(255,224,96,0.13)', 'rgba(255,224,96,0.75)', true);
+      if (at && kind === 'pole' && G.powered(at.x, at.y)) { const ex = powerCover({ x: at.x, y: at.y }); region((x, y) => ex(x, y) && !base(x, y), 'rgba(255,240,140,0.22)', null); }
+    }
+    // バッタのにおい(夕方・夜のはじめ・「夜にする」に乗せた時)
+    const smell = (day && (G.ap === 0 || nightHover)) || (G.phase === 'night' && G.nightT < 8);
+    if (smell) {
+      const a = 0.5 + 0.5 * Math.sin(clock * 4);
+      region(smellCover(), `rgba(255,50,70,${0.12 + 0.06 * a})`, `rgba(255,120,120,${0.6 + 0.35 * a})`, true);
+    }
+    // 遠い場所(AP+1)の境界
+    if (day && tool) region((x, y) => G.isFar(x, y), 'rgba(0,0,0,0.10)', 'rgba(255,255,255,0.35)', true);
+    // ワナの射程
+    if (at && kind === 'trap') { const st = G.trapStats(b, 1); rangeCircle(at.x + 0.5, at.y + 0.5, st.range + 0.5, '#80ff80c0', 'rgba(128,255,128,0.08)'); }
+    const sel = MN.selected();
+    if (sel) { const st = G.trapStats(sel.type, sel.lv); rangeCircle(sel.x + 0.5, sel.y + 0.5, st.range + 0.5, '#ffe080', 'rgba(255,224,128,0.10)'); }
+    if (hb && hb !== sel && hb.fsm && hb.fsm.entityId === 'trap') { const st = G.trapStats(hb.type, hb.lv); rangeCircle(hb.x + 0.5, hb.y + 0.5, st.range + 0.5, '#ffffffa0', 'rgba(255,255,255,0.06)'); }
+  }
+  // マスのカーソル(四隅のかぎ)
+  function cursor(x, y, col) {
+    const X = x * T, Y = C.TOP + y * T, k = Math.round(Math.sin(clock * 6) * 0.6 + 0.6), L = 4;
+    ctx.fillStyle = col;
+    for (const [cx, cy, sx, sy] of [[X - k, Y - k, 1, 1], [X + T - 1 + k, Y - k, -1, 1], [X - k, Y + T - 1 + k, 1, -1], [X + T - 1 + k, Y + T - 1 + k, -1, -1]]) {
+      ctx.fillRect(sx > 0 ? cx : cx - L + 1, cy, L, 1); ctx.fillRect(cx, sy > 0 ? cy : cy - L + 1, 1, L);
+    }
+  }
 
   // ---------- 描画 ----------
   function render() {
-    const night = G.phase === 'night' || (G.phase === 'reward');
-    // 背景(夕暮れの異星)
-    const g = ctx.createLinearGradient(0, 0, 0, C.H);
-    g.addColorStop(0, '#2a1a4a'); g.addColorStop(0.5, '#6a2f5a'); g.addColorStop(1, '#d0705a');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, C.W, C.H);
+    const off = FX.offset();
+    ctx.save(); ctx.translate(off.x, off.y);
+    FX.drawSky(ctx, clock);
     // 地面
     for (const row of G.tiles) for (const t of row) {
       const name = t.type === 'path' ? 'path' : t.type === 'water' ? 'water' : t.type === 'house' ? 'plain' : C.soilTiles[t.soil];
       drawTile(name, t.x, t.y);
     }
-    // 道の方向(左端の入口)
-    ctx.fillStyle = '#ff606088'; ctx.fillRect(0, C.TOP + C.path[0][1] * T + 6, 3, 4);
+    // 道の入口
+    ctx.fillStyle = `rgba(255,96,96,${0.5 + 0.3 * Math.sin(clock * 5)})`; ctx.fillRect(0, C.TOP + C.path[0][1] * T + 5, 3, 6);
+    // 水道管(地面の上)
+    for (const b of G.buildings()) if (b.type === 'pipe' && b.wireFrom) {
+      const x0 = px(b.x + 0.5), y0 = py(b.y + 0.5) - 4, x1 = px(b.wireFrom.x + 0.5), y1 = py(b.wireFrom.y + 0.5) - 4;
+      ctx.strokeStyle = '#2a4a6a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.strokeStyle = '#6aa8e0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y0 - 0.5); ctx.lineTo(x1, y0 - 0.5); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    overlays();
     // 電線
     ctx.lineWidth = 1;
-    for (const b of G.buildings()) {
-      if (b.wireFrom) { ctx.strokeStyle = night ? '#ffe08080' : '#ffe080a0'; ctx.beginPath(); ctx.moveTo(px(b.x + 0.5) + 0.5, py(b.y + 0.5) - 10); ctx.lineTo(px(b.wireFrom.x + 0.5) + 0.5, py(b.wireFrom.y + 0.5) - 10); ctx.stroke(); }
+    for (const b of G.buildings()) if (b.wireFrom && b.type !== 'pipe') {
+      const x0 = px(b.x + 0.5) + 0.5, y0 = py(b.y + 0.5) - 10, x1 = px(b.wireFrom.x + 0.5) + 0.5, y1 = py(b.wireFrom.y + 0.5) - 10;
+      ctx.strokeStyle = '#2a1a1a90'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 4, x1, y1); ctx.stroke();
     }
-    // 選択中の道具のプレビュー
-    if (hover && G.phase === 'day' && tool) {
-      const ok = !G.check(tool, hover.x, hover.y, toolArg);
-      ctx.strokeStyle = ok ? '#80ff80' : '#ff6060'; ctx.strokeRect(hover.x * T + 0.5, C.TOP + hover.y * T + 0.5, T - 1, T - 1);
-      const d = tool === 'build' && C.buildings[toolArg];
-      if (d && d.kind === 'trap') circle(hover.x + 0.5, hover.y + 0.5, d.range + G.relics.range + 0.5, '#80ff8060');
-      if (d && (d.kind === 'trap' || d.kind === 'pole')) {
-        // 電線の届く範囲を表示
-        for (const b of G.buildings()) if (C.buildings[b.type].source || (b.type === 'pole' && b.connected)) circle(b.x + 0.5, b.y + 0.5, C.wireRange, '#ffe08040');
-        circle(C.house.x + 1, C.house.y + 1, C.wireRange, '#ffe08040');
-      }
-    } else if (hover) { ctx.strokeStyle = '#ffffff60'; ctx.strokeRect(hover.x * T + 0.5, C.TOP + hover.y * T + 0.5, T - 1, T - 1); }
+    // カーソル
+    if (hover && G.phase === 'day' && tool) cursor(hover.x, hover.y, G.check(tool, hover.x, hover.y, toolArg) ? '#ff6060' : '#80ff80');
+    else if (hover && G.phase !== 'title') cursor(hover.x, hover.y, '#ffffffc0');
+    const mc = MN.current(); if (mc) cursor(mc.x, mc.y, '#ffd27a');
     // エンティティ(y順)
     const items = [];
-    for (const b of G.buildings()) items.push([b.y + 0.9, () => { if (b.fsm) drawFsm(b.fsm, px(b.x + 0.5), py(b.y + 0.5)); else fallback('pole', 'on', clock, px(b.x + 0.5), py(b.y + 0.5)); }]);
-    for (const c of G.crops()) items.push([c.y + 0.5, () => { drawFsm(c.fsm, px(c.x + 0.5), py(c.y + 0.5)); if (c.thirsty) { ctx.fillStyle = '#60b0ff'; ctx.fillRect(px(c.x + 0.5) + 4, py(c.y + 0.5) - 14, 2, 3); } }]);
+    for (const b of G.buildings()) items.push([b.y + 0.9, () => drawBuilding(b)]);
+    for (const c of G.crops()) items.push([c.y + 0.5, () => drawCrop(c)]);
     items.push([C.house.y + 1.9, () => { drawFsm(G.houseFsm, px(C.house.x + 1), py(C.house.y + 1.5)); if (G.houseHitT > 0) { ctx.fillStyle = '#ff000060'; ctx.fillRect(C.house.x * T, C.TOP + C.house.y * T, 2 * T, 2 * T); } }]);
     items.push([C.cloner.y + 0.9, () => drawFsm(G.clonerFsm, px(C.cloner.x + 0.5), py(C.cloner.y + 0.5))]);
-    items.push([C.rocketPad.y + 1.9, () => { ctx.fillStyle = '#40384a'; ctx.fillRect(C.rocketPad.x * T + 2, py(C.rocketPad.y + 1.5) - 2, 12, 3); drawFsm(G.rocket.fsm, px(C.rocketPad.x + 0.5), py(C.rocketPad.y + 1.5)); }]);
-    for (const r of G.robots) items.push([r.y, () => drawFsm(r.fsm, px(r.x), py(r.y), r.flip)]);
-    for (const e of G.enemies) items.push([e.y + (e.d.fly ? 5 : 0), () => {
-      const big = e.kind === 'queen';
-      drawFsm(e.fsm, px(e.x), py(e.y), e.flip);
-      if (e.hp > 0 && e.hp < e.maxHp) { const w = big ? 24 : 12, x = px(e.x) - w / 2, y = py(e.y) - (big ? 30 : 16); ctx.fillStyle = '#300'; ctx.fillRect(x, y, w, 2); ctx.fillStyle = '#f44'; ctx.fillRect(x, y, Math.ceil(w * e.hp / e.maxHp), 2); }
-    }]);
-    items.push([99, () => drawFsm(G.guide.fsm, px(G.guide.x), py(G.guide.y) + Math.round(Math.sin(clock * 2) * 2))]);
+    items.push([C.rocketPad.y + 1.9, drawRocket]);
+    for (const r of G.robots) items.push([r.y, () => { shadow(px(r.x), py(r.y), 5); drawFsm(r.fsm, px(r.x), py(r.y), r.flip); }]);
+    for (const e of G.enemies) items.push([e.y + (e.d.fly ? 5 : 0), () => drawEnemy(e)]);
+    items.push([99, drawGuide]);
     items.sort((a, b) => a[0] - b[0]);
     for (const [, fn] of items) fn();
-    // 射撃の線
-    for (const b of G.buildings()) if (b.shot) { ctx.strokeStyle = '#a0e0ff'; ctx.beginPath(); ctx.moveTo(px(b.x + 0.5), py(b.y + 0.5) - 10); ctx.lineTo(px(b.shot.x), py(b.shot.y) - 6); ctx.stroke(); }
-    // エフェクト
+    FX.drawProjs(ctx);
+    // エフェクト(スプライト)
     for (const f of G.fx) {
       if (SF.getAnim(f.ref)) SF.drawSprite(ctx, f.ref, f.t, px(f.x), py(f.y));
       else { const r = 2 + f.t * 12; ctx.strokeStyle = f.ref === 'fx.coin' ? '#ffd040' : f.ref === 'fx.poison' ? '#c060ff' : f.ref === 'fx.splash' ? '#80c0ff' : '#fff080'; ctx.globalAlpha = Math.max(0, 1 - f.t * 1.5); ctx.strokeRect(px(f.x) - r / 2, py(f.y) - 6 - r / 2, r, r); ctx.globalAlpha = 1; }
     }
-    // 夜の暗さとワナ・目の光
-    if (night) {
-      ctx.fillStyle = 'rgba(8, 4, 40, 0.6)'; ctx.fillRect(0, 0, C.W, C.H);
-      ctx.globalCompositeOperation = 'lighter';
-      for (const b of G.buildings()) if (b.fsm && b.fsm.entityId === 'trap' && b.fsm.state !== 'off') glow(px(b.x + 0.5), py(b.y + 0.5) - 6, 14 + (b.fsm.state === 'fire' ? 6 : 0), b.type === 'scarecrow' ? '255,180,60' : b.type === 'tractor' ? '255,90,60' : '90,170,255');
-      glow(px(C.house.x + 1), py(C.house.y + 1) - 8, 22, '255,200,120');
-      glow(px(G.guide.x), py(G.guide.y) - 6, 10, '120,240,255');
-      ctx.globalCompositeOperation = 'source-over';
-      for (const e of G.enemies) if (e.hp > 0) { ctx.fillStyle = '#ff3040'; const x = px(e.x) + (e.flip ? -3 : 1), y = py(e.y) - (e.kind === 'queen' ? 14 : 8); ctx.fillRect(x, y, 1, 1); ctx.fillRect(x + 2, y, 1, 1); }
-      for (const b of G.buildings()) if (b.fsm && b.fsm.entityId === 'trap' && b.fsm.state !== 'off') { ctx.fillStyle = '#ffff90'; ctx.fillRect(px(b.x + 0.5), py(b.y + 0.5) - 13, 1, 1); }
+    FX.drawParts(ctx);
+    FX.drawGrade(ctx);
+    FX.drawLights(ctx, clock);
+    ctx.restore();
+  }
+  function shadow(x, y, w) { ctx.fillStyle = '#00000040'; ctx.fillRect(Math.round(x - w / 2), Math.round(y) - 1, w, 2); ctx.fillRect(Math.round(x - w / 2) + 1, Math.round(y), w - 2, 1); }
+  function drawBuilding(b) {
+    const x = px(b.x + 0.5), y = py(b.y + 0.5);
+    if (b.type === 'pole') { if (!spr(b.connected ? 'pole.on' : 'pole.off', x, y) && !spr('pole.on', x, y)) fallback('pole', 'on', clock, x, y); return; }
+    if (b.type === 'pipe') {
+      if (spr(b.connected ? 'pipe.on' : 'pipe.off', x, y) || spr('pipe.on', x, y)) return;
+      ctx.fillStyle = '#1e3450'; ctx.fillRect(x - 4, y - 8, 8, 7); ctx.fillStyle = b.connected ? '#5a9ad8' : '#6a7080'; ctx.fillRect(x - 3, y - 7, 6, 5);
+      ctx.fillStyle = b.connected ? '#b0e0ff' : '#a0a0a8'; ctx.fillRect(x - 3, y - 7, 6, 1); ctx.fillRect(x - 1, y - 10, 2, 3);
+      if (b.connected && Math.floor(clock * 2 + b.x) % 4 === 0) { ctx.fillStyle = '#c8ecff'; ctx.fillRect(x + 1, y - 9, 1, 1); }
+      return;
+    }
+    if (!b.fsm) return;
+    let ox = 0, oy = 0;
+    if (b.recoilT > 0 && b.aimX != null) { const k = b.recoilT / 0.15, l = Math.hypot(b.aimX, b.aimY) || 1; ox = -Math.round((b.aimX / l) * k * 1.6); oy = -Math.round((b.aimY / l) * k * 1.2); }
+    drawFsm(b.fsm, x + ox, y + oy, b.aimX != null && b.aimX < 0 && b.type === 'tractor');
+    if (b.fsm.entityId === 'trap') {
+      for (let i = 1; i < (b.lv || 1); i++) { ctx.fillStyle = '#2a1a10'; ctx.fillRect(x - 5 + i * 3, y + 1, 3, 3); ctx.fillStyle = '#ffd040'; ctx.fillRect(x - 4 + i * 3, y + 2, 1, 1); }
+      if (b.fsm.state === 'off' && Math.floor(clock * 2) % 2) { ctx.fillStyle = '#ff4040'; ctx.fillRect(x + 3, y - 16, 2, 2); ctx.fillRect(x + 2, y - 14, 2, 2); ctx.fillRect(x + 3, y - 12, 2, 1); }
+      if (MN.selected() === b) { ctx.fillStyle = '#ffd27a'; ctx.fillRect(x - 1, y - 19 + Math.round(Math.sin(clock * 6)), 3, 2); ctx.fillRect(x, y - 17 + Math.round(Math.sin(clock * 6)), 1, 1); }
     }
   }
-  function circle(x, y, r, col) { ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(px(x), C.TOP + y * T, r * T, 0, Math.PI * 2); ctx.stroke(); }
-  function glow(x, y, r, rgb) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(${rgb},0.55)`); g.addColorStop(1, `rgba(${rgb},0)`);
-    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  function drawCrop(c) {
+    const x = px(c.x + 0.5), y = py(c.y + 0.5);
+    drawFsm(c.fsm, x, y);
+    if (c.dry && G.phase === 'day') { // 水が届かない
+      ctx.fillStyle = '#ff6060'; ctx.fillRect(x + 3, y - 15, 3, 3); ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 4, y - 14, 1, 1);
+    } else if (c.thirsty) { ctx.fillStyle = '#60b0ff'; ctx.fillRect(x + 4, y - 14, 2, 3); }
+    if (c.fsm.state === 'ripe' && G.phase === 'day' && Math.floor(clock * 3 + c.x) % 6 === 0) { ctx.fillStyle = '#fff6b0'; ctx.fillRect(x - 4 + ((c.x * 7) % 8), y - 10, 1, 1); }
+  }
+  function drawEnemy(e) {
+    const big = e.kind === 'queen';
+    const fly = e.d.fly ? Math.round(Math.sin(clock * 8 + e.x) * 1.5) : 0;
+    const x = px(e.x + e.kbx), y = py(e.y + e.kby) + fly;
+    if (e.hp > 0) shadow(px(e.x), py(e.y) + (e.d.fly ? 4 : 0), big ? 14 : 7);
+    drawFsm(e.fsm, x, y, e.flip);
+    if (e.flashT > 0 && e.fsm.anim && SF.getAnim(e.fsm.anim)) FX.drawFlash(ctx, e.fsm.anim, e.fsm.t, x, y, e.flip, Math.min(1, e.flashT / 0.08));
+    if (e.slowT > 0 && e.hp > 0) { ctx.fillStyle = '#ffd070'; const a = clock * 6; ctx.fillRect(Math.round(x + Math.cos(a) * 5), Math.round(y - 4 + Math.sin(a) * 2), 1, 1); ctx.fillRect(Math.round(x - Math.cos(a) * 5), Math.round(y - 4 - Math.sin(a) * 2), 1, 1); }
+    if (e.hp > 0 && e.hp < e.maxHp) { const w = big ? 24 : 12, bx = px(e.x) - w / 2, by = py(e.y) - (big ? 30 : 16); ctx.fillStyle = '#1a0808'; ctx.fillRect(bx - 1, by - 1, w + 2, 4); ctx.fillStyle = '#ff4444'; ctx.fillRect(bx, by, Math.ceil(w * e.hp / e.maxHp), 2); ctx.fillStyle = '#ffa0a0'; ctx.fillRect(bx, by, Math.ceil(w * e.hp / e.maxHp), 1); }
+  }
+  function drawRocket() {
+    const x = px(C.rocketPad.x + 0.5), y = py(C.rocketPad.y + 1.5);
+    ctx.fillStyle = '#40384a'; ctx.fillRect(C.rocketPad.x * T + 2, y - 2, 12, 3);
+    const o = FX.rocketOffset();
+    if (!FX.rocket) { drawFsm(G.rocket.fsm, x, y); return; }
+    if (o.hide) return;
+    const ry = y + Math.round(o.dy), rx = x + (o.shakeX || 0);
+    if (o.flame) { const f = 3 + Math.floor(Math.random() * 4); ctx.fillStyle = '#ffd040'; ctx.fillRect(rx - 2, ry, 4, f); ctx.fillStyle = '#ff6020'; ctx.fillRect(rx - 1, ry + f, 2, 3); ctx.fillStyle = '#ffffffc0'; ctx.fillRect(rx - 1, ry, 2, 2); }
+    if (!spr('rocket.idle', rx, ry)) fallback('rocket', 'idle', clock, rx, ry);
+  }
+  // メモリ(ふわふわ浮く + しゃべっている時は吹き出し)
+  function drawGuide() {
+    const gd = G.guide, x = px(gd.x), y = py(gd.y) + Math.round(Math.sin(clock * 2) * 2);
+    shadow(x, py(gd.y) + 3, 6 - Math.round(Math.sin(clock * 2)));
+    drawFsm(gd.fsm, x, y);
+    if (gd.text) {
+      const bx = x + 4, by = y - 24;
+      ctx.fillStyle = gd.fsm.state === 'alarm' ? '#ff6060' : '#ffffff';
+      ctx.fillRect(bx, by, 13, 8); ctx.fillRect(bx + 1, by - 1, 11, 10); ctx.fillRect(bx + 1, by + 9, 2, 2); ctx.fillRect(bx, by + 11, 1, 1);
+      ctx.fillStyle = '#2a2232';
+      if (gd.fsm.state === 'alarm') { ctx.fillRect(bx + 6, by + 1, 1, 4); ctx.fillRect(bx + 6, by + 6, 1, 1); }
+      else for (let i = 0; i < 3; i++) { const on = Math.floor(clock * 4) % 4 > i; if (on) ctx.fillRect(bx + 3 + i * 3, by + 4, 1, 1); }
+    }
   }
 
   // 高解像度の文字(ダメージ数値・FSMラベル)
   function renderUi() {
     uctx.clearRect(0, 0, ui.width, ui.height);
-    uctx.textAlign = 'center'; uctx.textBaseline = 'bottom';
-    uctx.font = `bold ${Math.round(5.5 * S)}px sans-serif`;
+    const off = FX.offset();
+    uctx.save(); uctx.translate(off.x * S, off.y * S);
+    uctx.textAlign = 'center'; uctx.textBaseline = 'bottom'; uctx.lineJoin = 'round';
     for (const f of G.floats) {
-      uctx.globalAlpha = Math.max(0, 1 - f.t / 1.2);
-      uctx.lineWidth = 3; uctx.strokeStyle = '#000'; uctx.strokeText(f.text, f.x * T * S, (C.TOP + f.y * T - f.t * 10) * S);
-      uctx.fillStyle = f.color; uctx.fillText(f.text, f.x * T * S, (C.TOP + f.y * T - f.t * 10) * S);
+      const k = f.t / 1.2, pop = 1 + 0.6 * Math.max(0, 1 - f.t / 0.12), rise = (1 - Math.pow(1 - Math.min(1, f.t / 0.8), 2)) * 14;
+      uctx.globalAlpha = Math.max(0, Math.min(1, (1 - k) * 2.2));
+      uctx.font = `bold ${Math.round((f.big ? 7.5 : 5.5) * S * pop)}px sans-serif`;
+      const X = f.x * T * S, Y = (C.TOP + f.y * T - rise) * S;
+      uctx.lineWidth = Math.max(2, S * 1.6); uctx.strokeStyle = '#1a0d22'; uctx.strokeText(f.text, X, Y);
+      uctx.fillStyle = f.color; uctx.fillText(f.text, X, Y);
     }
     uctx.globalAlpha = 1;
     if (showFsm) {
@@ -176,87 +320,198 @@
       lab(G.houseFsm, C.house.x + 1, C.house.y - 0.3); lab(G.clonerFsm, C.cloner.x + 0.5, C.cloner.y - 0.1);
       lab(G.rocket.fsm, C.rocketPad.x + 0.5, C.rocketPad.y - 0.6); lab(G.guide.fsm, G.guide.x, G.guide.y - 0.9);
     }
-    // マスの情報
-    if (hover && G.phase === 'day' && !tool) {
-      const t = G.tile(hover.x, hover.y); if (!t) return;
-      let s = t.type === 'path' ? '敵の通り道' : t.type === 'water' ? '池' : t.type === 'house' ? '母屋の敷地' : C.soilNames[t.soil];
-      if (t.b) s += ' / ' + C.buildings[t.b.type].name + (C.buildings[t.b.type].kind === 'trap' ? (t.b.connected ? '(通電)' : '(電線なし)') : '');
-      if (t.c) { const cd = C.crops[t.c.crop]; s += ' / ' + cd.name + ' ' + t.c.days + '/' + cd.days + '日' + (t.c.thirsty ? '(水不足)' : ''); }
-      uctx.font = `${Math.round(5 * S)}px sans-serif`; const w = uctx.measureText(s).width;
-      let X = (hover.x * T + 8) * S, Y = (C.TOP + hover.y * T - 2) * S; X = Math.max(w / 2 + 4, Math.min(ui.width - w / 2 - 4, X)); if (Y < 30 * S) Y += 22 * S;
-      uctx.fillStyle = '#000c'; uctx.fillRect(X - w / 2 - 4, Y - 6 * S, w + 8, 6.5 * S); uctx.fillStyle = '#fff'; uctx.fillText(s, X, Y);
-    }
+    uctx.restore();
+    tctx.clearRect(0, 0, top.width, top.height);
+    FX.drawCoins(tctx, S);
   }
 
   // ---------- HUD ----------
-  let lastHud = '';
+  const I = (n) => MN.icon(n);
+  const hudEl = $('hud');
+  hudEl.innerHTML =
+    `<div class="hrow">` +
+    `<div class="chip day" data-k="day"><i class="sun"></i><b class="v">1日目</b><span class="sub"></span><span class="boss hidden">ボスの日</span></div>` +
+    `<div class="chip" data-k="ap" title="行動ポイント。作業1回で1(遠い場所は+1)">${I('ap')}<span class="pips"></span><b class="v">0</b><span class="u"></span></div>` +
+    `<div class="chip" data-k="money" title="お金">${I('money')}<b class="v">0</b><span class="u">C</span></div>` +
+    `<div class="chip" data-k="power" title="電力(蓄え/上限)">${I('power')}<b class="v">0</b><span class="u"></span><span class="bar"><i></i></span><small></small></div>` +
+    `<div class="chip" data-k="water" title="浄水(植えたマスは毎朝1ずつ飲む)">${I('water')}<b class="v">0</b><small></small></div>` +
+    `<div class="chip" data-k="fert" title="肥料">${I('fertilizer')}<b class="v">0</b></div>` +
+    `<div class="chip" data-k="fuel" title="燃料">${I('fuel')}<b class="v">0</b></div>` +
+    `<div class="chip hp" data-k="hp" title="母屋のHP">${I('hp')}<span class="bar"><i></i></span><b class="v">0</b></div>` +
+    `<div class="snd" id="snd"><button id="sndBtn" title="ミュート (M)"></button><input id="vol" type="range" min="0" max="100" value="80" title="音量"></div>` +
+    `</div><div class="hrow r2">` +
+    Object.keys(C.crops).map((k) => `<div class="chip seed" data-k="seed_${k}" title="${C.crops[k].name}のタネ">${MN.sprite(k, 'mini')}<b class="v">0</b></div>`).join('') +
+    `<div class="chip" data-k="storage" title="倉庫の野菜">${I('storage')}<span class="lbl">倉庫</span><b class="v">0</b></div>` +
+    `<div class="chip" data-k="rocket">${I('rocket')}<span class="lbl v2"></span></div>` +
+    `<div class="chip" data-k="kills">${I('kill')}<span class="lbl">撃破</span><b class="v">0</b></div>` +
+    `<div class="chip night hidden" data-k="night">${I('night')}<span class="lbl v2"></span></div>` +
+    `</div>`;
+  const chips = {};
+  hudEl.querySelectorAll('.chip').forEach((c) => (chips[c.getAttribute('data-k')] = c));
+  const prevVals = {};
+  function setChip(k, val, opt) {
+    const c = chips[k]; if (!c) return;
+    const v = c.querySelector('.v');
+    const txt = opt && opt.text != null ? opt.text : String(val);
+    if (v && v.textContent !== txt) v.textContent = txt;
+    if (typeof val === 'number' && prevVals[k] != null && prevVals[k] !== val && !(opt && opt.nopop)) {
+      const d = val - prevVals[k];
+      pulse(k, d);
+    }
+    prevVals[k] = val;
+  }
+  function pulse(k, d) {
+    const c = chips[k]; if (!c) return;
+    c.classList.remove('pop', 'up', 'down'); void c.offsetWidth; c.classList.add('pop', d > 0 ? 'up' : d < 0 ? 'down' : 'up');
+    if (d) {
+      const f = document.createElement('span'); f.className = 'delta ' + (d > 0 ? 'up' : 'down'); f.textContent = (d > 0 ? '+' : '') + (Math.round(d * 10) / 10);
+      c.append(f); setTimeout(() => f.remove && f.remove(), 900);
+    }
+  }
   function hud() {
-    const sep = '<span class="sep">|</span>';
-    const phase = G.phase === 'night' ? '夜' : '昼';
+    if (!chips.day) return; // HUD の要素が無い(Node のテスト)
+    const night = G.phase === 'night' || G.phase === 'reward';
+    const dc = chips.day;
+    dc.querySelector('.v').textContent = G.day + '日目';
+    dc.querySelector('.sub').textContent = 'シーズン' + G.season();
+    dc.querySelector('i').className = night ? 'moon' : G.ap === 0 && G.phase === 'day' ? 'dusk' : 'sun';
+    dc.querySelector('.boss').classList.toggle('hidden', !G.isBossDay());
+    // AP の丸
+    const pips = chips.ap.querySelector('.pips'), n = Math.min(12, G.apMax);
+    const ph = Array.from({ length: n }, (_, i) => `<i class="${i < G.ap ? 'on' : ''}"></i>`).join('');
+    if (pips.innerHTML !== ph) pips.innerHTML = ph;
+    setChip('ap', G.ap, { text: String(G.ap) }); chips.ap.querySelector('.u').textContent = '/' + G.apMax;
+    chips.ap.classList.toggle('warn', G.phase === 'day' && G.ap === 0);
+    setChip('money', G.money);
+    const pw = Math.floor(G.power), cap = G.powerCap();
+    setChip('power', pw); chips.power.querySelector('.u').textContent = '/' + cap;
+    chips.power.querySelector('.bar i').style.width = Math.round((100 * Math.max(0, G.power)) / cap) + '%';
     const gen = G.count('solar') * C.buildings.solar.gen, use = G.robots.length * C.robotPowerPerDay + G.count('filter') * C.buildings.filter.power;
-    const plantedN = G.crops().length;
-    const rk = G.rocket.fsm.state === 'idle' ? '待機' : G.rocket.fsm.state === 'away' ? `${G.rocket.market.name}へ(あと${G.rocket.daysLeft}日)` : '…';
-    const seeds = Object.keys(C.crops).map((k) => C.crops[k].name.replace(/(ルナ|スター|ネビュラ|クリスタル)/, '') + '<b>' + G.seeds[k] + '</b>').join(' ');
-    const l1 = `<b>${G.day}日目</b> シーズン${G.season()}(${phase})${G.isBossDay() ? ' <span class="warn">ボスの日</span>' : ''}${sep}AP <b>${G.ap}/${G.apMax}</b>${sep}お金 <b>${G.money}C</b>${sep}電力 <b>${Math.floor(G.power)}/${G.powerCap()}</b>(発電+${gen}/日 使用${use}/日${G.phase === 'night' ? ' 夜のワナ' + G.nightDemand() + '/' + C.trapPowerPeriod + '秒' : ''})${sep}浄水 <b${G.water < plantedN ? ' class="warn"' : ''}>${G.water}</b>(畑${plantedN})${sep}肥料 <b>${G.fert}</b>${sep}燃料 <b>${G.fuel}</b>${sep}母屋HP <b${G.houseHp < 8 ? ' class="warn"' : ''}>${G.houseHp}/${G.houseMax}</b>`;
-    const l2 = `タネ: ${seeds}${sep}倉庫の野菜 <b>${G.storage.length}</b>${sep}ロケット: ${rk}${sep}撃破 <b>${G.kills}</b>${G.phase === 'night' ? sep + '残りの敵 <b>' + (G.spawnQueue.length + G.liveEnemies().length) + '</b> 速度 x' + G.speed : ''}`;
-    const h = l1 + '<br>' + l2;
-    if (h !== lastHud) { $('hud').innerHTML = h; lastHud = h; }
+    chips.power.querySelector('small').textContent = G.phase === 'night' ? `ワナ -${G.nightDemand()}/夜` : `+${gen} -${use}/日`;
+    chips.power.classList.toggle('warn', G.phase === 'night' && G.power < 2 && G.nightDemand() > 0);
+    const planted = G.crops().length;
+    setChip('water', G.water); chips.water.querySelector('small').textContent = '畑' + planted;
+    chips.water.classList.toggle('warn', G.water < planted);
+    setChip('fert', G.fert); setChip('fuel', G.fuel);
+    chips.fuel.classList.toggle('warn', G.fuel < C.rocket.fuel);
+    setChip('hp', G.houseHp); chips.hp.querySelector('.bar i').style.width = Math.round((100 * G.houseHp) / G.houseMax) + '%';
+    chips.hp.classList.toggle('warn', G.houseHp < 8);
+    for (const k of Object.keys(C.crops)) { setChip('seed_' + k, G.seeds[k]); chips['seed_' + k].classList.toggle('zero', G.seeds[k] < 1); }
+    setChip('storage', G.storage.length);
+    const rk = G.rocket.fsm.state === 'idle' ? '発射台' : G.rocket.fsm.state === 'away' ? `${G.rocket.market.name} あと${G.rocket.daysLeft}日` : '…';
+    chips.rocket.querySelector('.v2').textContent = rk;
+    setChip('kills', G.kills, { nopop: G.phase !== 'night' });
+    chips.night.classList.toggle('hidden', G.phase !== 'night');
+    if (G.phase === 'night') chips.night.querySelector('.v2').textContent = `残りの敵 ${G.spawnQueue.length + G.liveEnemies().length}  速度 x${G.speed}`;
+    // トースト
     const toast = $('toast');
-    if (G.toastT > 0) { toast.style.display = 'block'; if (toast.textContent !== G.toastMsg) toast.textContent = G.toastMsg; } else toast.style.display = 'none';
-    const talk = $('talk'), tt = $('talkText');
-    if (tt.textContent !== (G.guide.text || '…')) tt.textContent = G.guide.text || '…';
-    talk.classList.toggle('alarm', G.guide.fsm.state === 'alarm');
-    talk.classList.toggle('empty', !G.guide.text);
+    if (G.toastT > 0) {
+      if (toast.dataset.seq !== String(G.toastSeq)) { toast.dataset.seq = String(G.toastSeq); toast.textContent = G.toastMsg; toast.className = 'show ' + (G.toastKind || 'info'); void toast.offsetWidth; toast.classList.add('anim'); }
+    } else if (toast.className.indexOf('show') >= 0) toast.className = '';
   }
 
+  // ---------- メモリの吹き出し(1文字ずつ) ----------
+  let typed = 0, talkSeq = -1, lastBlip = 0;
+  const portrait = $('portrait'), pctx = portrait.getContext('2d');
+  function talk() {
+    const gd = G.guide, el = $('talk'), tt = $('talkText');
+    if (gd.seq !== talkSeq) { talkSeq = gd.seq; typed = 0; lastBlip = 0; }
+    const text = gd.text || '';
+    const n = Math.min(text.length, Math.floor(typed));
+    const shown = text ? text.slice(0, n) : '';
+    if (tt.dataset.v !== shown) { tt.dataset.v = shown; tt.innerHTML = shown.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/【([^】]+)】/g, '<b>【$1】</b>') + (n < text.length ? '<span class="caret"></span>' : ''); }
+    el.classList.toggle('alarm', gd.fsm.state === 'alarm');
+    el.classList.toggle('empty', !text);
+    el.classList.toggle('more', !!text && n >= text.length && (gd.queue.length > 0 || !gd.sticky));
+    // 顔
+    pctx.clearRect(0, 0, 16, 16);
+    const ref = gd.fsm.anim;
+    if (ref && SF.getAnim(ref)) SF.drawSprite(pctx, ref, gd.fsm.t, 8, 15);
+    else { pctx.fillStyle = '#80f0ff'; pctx.fillRect(3, 3, 10, 10); pctx.fillStyle = '#2a2232'; pctx.fillRect(9, 6, 2, 2); }
+  }
+  function talkTick(dt) {
+    const gd = G.guide; if (!gd.text) return;
+    const before = Math.floor(typed);
+    typed += dt * C.juice.typeSpeed;
+    if (before < gd.text.length && Math.floor(typed) > before && typed - lastBlip >= 3) { lastBlip = typed; sfx('memori_talk', { volume: 0.35, pitch: 0.9 + Math.random() * 0.3 }); }
+  }
+
+  // ---------- 音(ミュート・音量) ----------
+  const sndBtn = $('sndBtn'), vol = $('vol');
+  const SPK = (m) => `<svg viewBox="0 0 16 16" width="100%" height="100%"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/>${m ? '<path d="M11 5l4 6M15 5l-4 6" stroke="#ff7a7a" stroke-width="1.6"/>' : '<path d="M11 5.5c1 1.2 1 3.8 0 5M13 4c2 2 2 6 0 8" stroke="currentColor" stroke-width="1.3" fill="none"/>'}</svg>`;
+  function syncSnd() {
+    const A = SF.audio, m = !A || (A.isMuted && A.isMuted());
+    sndBtn.innerHTML = SPK(m); sndBtn.classList.toggle('muted', !!m);
+    const gv = A && (A.getVolume || A._getVolume); if (gv) { try { vol.value = Math.round(gv.call(A).master * 100); } catch (e) { /* なし */ } }
+    if (!A) sndBtn.title = '音: src/audio.js がありません';
+  }
+  function toggleMute() { if (SF.audio && SF.audio.toggleMute) { const m = SF.audio.toggleMute(); G.toast(m ? '音を消したメモ(M で戻す)' : '音を出すメモ'); } syncSnd(); }
+  sndBtn.onclick = (e) => { e.stopPropagation(); toggleMute(); };
+  vol.oninput = () => { if (SF.audio && SF.audio.setVolume) SF.audio.setVolume({ master: vol.value / 100 }); };
+  syncSnd();
+  // BGM: 場面ごとに切り替え
+  let bgmNow = undefined;
+  function bgm() {
+    let want = null;
+    if (G.phase === 'title') want = 'title';
+    else if (G.phase === 'day') want = G.ap === 0 || nightHover ? 'dusk' : 'day';
+    else if (G.phase === 'night') want = G.bossAlive ? 'boss' : 'night';
+    else if (G.phase === 'reward') want = 'reward';
+    else if (G.phase === 'over') want = 'gameover';
+    if (want !== bgmNow) { bgmNow = want; try { if (SF.audio && SF.audio.bgm) SF.audio.bgm(want); } catch (e) { /* 音のエラーは無視 */ } }
+  }
+  let unlocked = false;
+  function unlock() { if (unlocked) return; unlocked = true; try { if (SF.audio && SF.audio.unlock) SF.audio.unlock(); } catch (e) { /* なし */ } bgmNow = undefined; }
+  window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('keydown', unlock, true);
+
   // ---------- ツールバー ----------
-  const TOOLS = [
-    ['till', '耕す', 'Q'], ['fert', '肥料', 'W'], ['plant', 'タネまき', 'E'], ['harvest', '収穫', 'R'], ['build', '建設', 'B'],
-  ];
-  const CMDS = [
-    ['rocket', 'ロケット出荷'], ['refine', '精製'], ['clone', 'クローン作成'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C'], ['guard', ''], ['night', '夜にする'],
-  ];
+  const TOOLS = [['till', '耕す', 'Q', 'till'], ['fert', '肥料', 'W', 'fertilizer'], ['plant', 'タネまき', 'E', 'plant'], ['harvest', '収穫', 'R', 'harvest'], ['build', '建設', 'B', 'build']];
+  const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['guard', '', 'attack'], ['night', '夜にする', 'night']];
   let lastBar = '';
   function toolbar() {
     const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.money, G.unlocked.join(), JSON.stringify(G.seeds)].join('|');
     if (key === lastBar) return; lastBar = key;
+    MN.hideBuildPop();
     const day = G.phase === 'day';
     const tb = $('tools'); tb.innerHTML = '';
-    for (const [id, name, k] of TOOLS) btn(tb, `${name}<small>${k}</small>`, () => setTool(tool === id ? null : id), !day, tool === id);
-    for (const [id, name] of CMDS) {
-      if (id === 'guard') { btn(tb, 'ロボ見張り: ' + (G.guardOn ? 'ON' : 'OFF'), () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day'); continue; }
-      const b = btn(tb, name, () => cmd(id), !day);
-      if (id === 'night') b.classList.add('night');
+    for (const [id, name, k, ic] of TOOLS) btn(tb, `${I(ic)}${name}<kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id);
+    tb.append(Object.assign(document.createElement('span'), { className: 'gap' }));
+    for (const [id, name, ic] of CMDS) {
+      if (id === 'guard') { btn(tb, `${I(ic)}見張り ${G.guardOn ? 'ON' : 'OFF'}`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn).title = '夜にロボが母屋の近くで敵をパンチする'; continue; }
+      const b = btn(tb, `${I(ic)}${name}${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
+      if (id === 'night') { b.classList.add('night'); b.onmouseenter = () => (nightHover = true); b.onmouseleave = () => (nightHover = false); }
     }
     const sub = $('sub'); sub.innerHTML = '';
     if (G.phase === 'night') {
-      sub.append('夜の速度: ');
-      for (const sp of [1, 2, 4]) btn(sub, 'x' + sp, () => { G.speed = sp; lastBar = ''; }, false, G.speed === sp);
-      sub.append(' 敵は左端から道を通って母屋へ。ワナは自動で攻撃します。');
+      sub.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: '夜の速度' }));
+      for (const sp of [1, 2, 4]) btn(sub, 'x' + sp + `<kbd>${sp}</kbd>`, () => { G.speed = sp; lastBar = ''; }, false, G.speed === sp);
+      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: '敵は左端から道を通って母屋へ。ワナをクリック/右クリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
-      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${c.name}(${G.seeds[k]})<small>${c.days}日 ${c.price}C ${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; }, G.seeds[k] < 1, toolArg === k); }
+      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k); }
     } else if (tool === 'build') {
       for (const k of C.buildMenu) {
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
-        const b = btn(sub, `${d.name}<small>${locked ? '未解放' : d.cost + 'C'}</small>`, () => { toolArg = k; lastBar = ''; }, locked || G.money < d.cost, toolArg === k);
-        b.title = d.kind === 'trap' ? `ダメージ${d.dmg} 間隔${d.interval || '-'}秒 射程${d.range} 夜の電力${d.nightPower}${d.slow ? ' 減速30%' : ''}` : d.note;
+        const b = btn(sub, `${MN.sprite(k, 'mini')}${d.name}<small>${locked ? '未解放' : d.cost + 'C'}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, locked || G.money < d.cost, toolArg === k);
+        b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
       }
-    } else if (day) sub.append(tool ? '' : '道具を選んでマスをクリック。右クリック/Escで解除。各行動 1AP。');
+    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool ? '' : '道具を選んで左クリック、またはマスを右クリックでできること一覧。Esc で解除。M で音のオン/オフ。' }));
   }
   function btn(parent, html, fn, disabled, on) {
     const b = document.createElement('button'); b.innerHTML = html; b.disabled = !!disabled; if (on) b.classList.add('on');
     b.onclick = fn; parent.append(b); return b;
   }
   function setTool(t) {
+    if (t !== tool) sfx(t ? 'ui_select' : 'ui_close', { volume: 0.5 });
     tool = t; toolArg = t === 'plant' ? (Object.keys(C.crops).find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : null;
     lastBar = '';
   }
   function cmd(id) {
-    if (id === 'night') { setTool(null); G.startNight(); }
+    if (id === 'night') { setTool(null); MN.close(true); nightHover = false; G.startNight(); }
     if (id === 'refine') G.refine();
     if (id === 'clone') G.makeClone();
     if (id === 'buyfert') G.buyFert();
-    if (id === 'rocket') { const e = G.checkRocket(); if (e) G.toast(e); else rocketModal(); }
+    if (id === 'rocket') { const e = G.checkRocket(); if (e) G.toast(e, 'err'); else rocketModal(); }
     lastBar = '';
   }
 
@@ -264,17 +519,18 @@
   let modalKey = '';
   function modal(html, key) {
     const m = $('modal');
-    if (!html) { m.classList.add('hidden'); modalKey = ''; return; }
+    if (!html) { if (modalKey) { m.classList.add('hidden'); modalKey = ''; } return; }
     if (modalKey === key) return; modalKey = key;
     m.innerHTML = '<div class="box">' + html + '</div>'; m.classList.remove('hidden');
+    sfx('ui_open');
   }
   function onClick(sel, fn) { const el = $('modal').querySelectorAll(sel); el.forEach((e, i) => (e.onclick = () => fn(i))); }
   function rocketModal() {
     const { items, value } = G.rocketInfo();
     const cnt = {}; for (const it of items) cnt[it.crop] = (cnt[it.crop] || 0) + 1;
-    modal(`<h2>ロケット出荷</h2><p>積む野菜: ${Object.entries(cnt).map(([k, n]) => C.crops[k].name + '×' + n).join('、')}(最大${C.rocket.capacity}個)</p>
+    modal(`<h2>${I('rocket')} ロケット出荷</h2><p>積む野菜: ${Object.entries(cnt).map(([k, n]) => MN.sprite(k, 'mini') + C.crops[k].name + '×' + n).join('、')}(最大${C.rocket.capacity}個)</p>
       <p>燃料${C.rocket.fuel}・1AP を使います。どの市場へ?</p><div class="cards">` +
-      C.rocket.markets.map((m) => `<button class="card mk"><b>${m.name}</b>往復${m.days}日<br>見込み ${Math.round(value * m.mult)}C</button>`).join('') +
+      C.rocket.markets.map((m) => `<button class="card mk"><b>${m.name}</b>往復${m.days}日<br>見込み <span class="big">${Math.round(value * m.mult)}C</span></button>`).join('') +
       `</div><button class="big cancel">やめる</button>`, 'rocket');
     G.modalOpen = 'rocket';
     onClick('.mk', (i) => { modal(null); G.modalOpen = null; G.launch(C.rocket.markets[i].id); });
@@ -283,9 +539,9 @@
   function modals() {
     if (G.modalOpen === 'rocket') return;
     if (G.phase === 'title') {
-      modal(`<h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
-        <p>作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button>
-        <p style="opacity:.6;font-size:12px">F1 / 右下ボタン: デバッグ  |  Q W E R B: 道具  |  N: 夜にする</p>`, 'title');
+      modal(`<div class="logo">SPACE FARM</div><h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
+        <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button>
+        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
       onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; });
     } else if (G.phase === 'reward') {
       modal(`<h2>シーズン${G.season()} クリア!報酬をひとつ選ぶメモ</h2><div class="cards">` +
@@ -296,7 +552,7 @@
       modal(`<h2>母屋がこわれた…ゲームオーバー</h2><table>
         <tr><td>生き延びた日数</td><td>${r.days}日</td></tr><tr><td>売上の合計</td><td>${r.sales}C</td></tr>
         <tr><td>倒した敵</td><td>${r.kills}匹(ボス${r.bosses})</td></tr><tr><td>研究ポイント</td><td>${r.research}(日数+ボス×${C.researchPerBoss})</td></tr></table>
-        <p style="opacity:.7">「研究ポイントで次のランを強化」は未実装メモ。</p><button class="big again">もう一度</button>`, 'over');
+        <p class="dim">「研究ポイントで次のランを強化」は未実装メモ。</p><button class="big again">もう一度</button>`, 'over');
       onClick('.again', () => { modal(null); G.newRun(); lastBar = ''; });
     } else modal(null);
   }
@@ -330,33 +586,65 @@
     const tx = Math.floor(x / T), ty = Math.floor((y - C.TOP) / T);
     return tx >= 0 && ty >= 0 && tx < C.COLS && ty < C.ROWS ? { x: tx, y: ty } : null;
   }
-  cv.addEventListener('mousemove', (e) => (hover = tileAt(e)));
-  cv.addEventListener('mouseleave', () => (hover = null));
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); setTool(null); });
-  cv.addEventListener('click', (e) => {
-    const t = tileAt(e); if (!t || G.phase !== 'day') return;
-    if (!tool) { const tl = G.tile(t.x, t.y); if (tl.c && (tl.c.fsm.state === 'grown' || tl.c.fsm.state === 'ripe')) G.act('harvest', t.x, t.y); return; }
-    G.act(tool, t.x, t.y, toolArg); lastBar = '';
+  const playing = () => G.phase === 'day' || G.phase === 'night';
+  let swallow = false;
+  cv.addEventListener('mousemove', (e) => { hover = tileAt(e); mouse = { x: e.clientX, y: e.clientY }; });
+  cv.addEventListener('mouseleave', () => { hover = null; mouse = null; });
+  document.addEventListener('mousedown', (e) => {
+    if (MN.isOpen() && !MN.contains(e.target)) { MN.close(); if (e.target === cv && e.button === 0) swallow = true; }
+  }, true);
+  $('stage').addEventListener('contextmenu', (e) => e.preventDefault());
+  cv.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const t = tileAt(e); if (!t || !playing() || G.modalOpen) return;
+    MN.open(t.x, t.y, e.clientX, e.clientY);
   });
-  $('talk').addEventListener('click', () => { if (!G.guide.sticky) G.guide.textT = 0; });
+  cv.addEventListener('click', (e) => {
+    if (swallow) { swallow = false; return; }
+    const t = tileAt(e); if (!t || !playing()) return;
+    const tl = G.tile(t.x, t.y);
+    if (G.phase === 'day' && tool) { G.act(tool, t.x, t.y, toolArg); lastBar = ''; return; }
+    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected() === tl.b) MN.deselect(); else MN.select(tl.b); return; }
+    if (MN.selected()) MN.deselect();
+    if (G.phase !== 'day') return;
+    if (tl.c && (tl.c.fsm.state === 'grown' || tl.c.fsm.state === 'ripe')) G.act('harvest', t.x, t.y);
+    else if (G.fixedAt(t.x, t.y) || tl.b || tl.c) MN.open(t.x, t.y, e.clientX, e.clientY);
+  });
+  $('talk').addEventListener('click', () => { const gd = G.guide; if (typed < (gd.text || '').length) typed = 9999; else if (!gd.sticky) gd.textT = 0; });
+  document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('button')) sfx('ui_click', { volume: 0.5 }); }, true);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'F1') { e.preventDefault(); toggleDebug(); return; }
-    if (e.key === 'Escape') setTool(null);
-    if (G.phase !== 'day' && G.phase !== 'night') return;
+    if (e.target && e.target.tagName === 'INPUT') return;
+    if (e.key === 'm' || e.key === 'M') { toggleMute(); return; }
+    if (MN.key(e)) { e.preventDefault(); return; }
+    if (e.key === 'Escape') { if (G.modalOpen === 'rocket') { modal(null); G.modalOpen = null; return; } if (tool) { setTool(null); return; } MN.deselect(); return; }
+    if (!playing()) return;
+    if (MN.infoKey(e)) return;
     const k = e.key.toUpperCase();
     const t = TOOLS.find((x) => x[2] === k); if (t && G.phase === 'day') setTool(tool === t[0] ? null : t[0]);
-    if (k === 'N') cmd('night');
+    if (k === 'N' && G.phase === 'day') cmd('night');
     if (G.phase === 'night' && '124'.includes(e.key)) { G.speed = +e.key; lastBar = ''; }
   });
   const db = document.createElement('button'); db.id = 'dbgBtn'; db.textContent = 'デバッグ'; db.onclick = toggleDebug; document.body.append(db);
 
   function resize() {
-    const tbH = 80;
+    const tbH = 110;
     S = Math.max(1, Math.floor(Math.min(window.innerWidth / C.W, (window.innerHeight - tbH) / C.H)));
     document.documentElement.style.setProperty('--s', S);
-    ui.width = C.W * S; ui.height = C.H * S;
+    ui.width = C.W * S; ui.height = C.H * S; top.width = C.W * S; top.height = C.H * S;
   }
   window.addEventListener('resize', resize);
+
+  // ---------- 他のファイルから使う UI の窓口 ----------
+  SF.ui = {
+    get tool() { return tool; }, get toolArg() { return toolArg; }, get S() { return S; },
+    setTool, cmd, openRocket: rocketModal,
+    setPreview: (p) => { preview = p; },
+    pulse: (k) => pulse(k, 0),
+    anchor(k) { const c = chips[k], st = $('stage').getBoundingClientRect(); if (!c || !c.getBoundingClientRect) return { x: 60, y: 10 }; const r = (c.querySelector('.ic') || c).getBoundingClientRect(); return { x: r.left - st.left + r.width / 2, y: r.top - st.top + r.height / 2 }; },
+    // テスト用: マスの中心の画面座標
+    tileClient(x, y) { const r = cv.getBoundingClientRect(), s = r.width / C.W; return { x: r.left + (x * T + 8) * s, y: r.top + (C.TOP + y * T + 8) * s }; },
+  };
 
   // ---------- ループ ----------
   let last = performance.now();
@@ -367,7 +655,11 @@
     const dt = fixedStep || Math.min(0.1, (now - last) / 1000); last = now; clock += dt;
     try {
       G.update(dt);
-      render(); renderUi(); hud(); toolbar(); modals();
+      FX.update(dt, Math.min(0.1, dt) * (G.phase === 'night' ? G.speed : 1));
+      talkTick(dt);
+      render(); renderUi(); hud(); talk(); toolbar(); modals(); bgm();
+      MN.tip(dt, hover, mouse); MN.updateInfo();
+      if (MN.isOpen() && Math.floor(clock * 2) !== Math.floor((clock - dt) * 2)) { /* 値の変化に追従 */ }
     } catch (err) { errors.push(String(err && err.stack || err)); console.error(err); if (errors.length > 50) return; }
     if (Q.get('auto')) document.body.dataset.state = JSON.stringify({ phase: G.phase, day: G.day, hp: G.houseHp, kills: G.kills, money: G.money, enemies: G.enemies.length, nightT: G.nightT, clock, errors });
     nextFrame(frame);
@@ -379,18 +671,16 @@
     G.newRun();
     const A = G.act;
     A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('till', 23, 6); A('plant', 23, 4, 'turnip'); A('plant', 24, 4, 'turnip'); A('plant', 23, 6, 'corn');
-    if (mode === 'day') { G.money += 200; G.ap += 4; A('build', 21, 8, 'sprinkler'); A('build', 18, 5, 'pole'); A('build', 15, 6, 'sprinkler'); A('build', 18, 9, 'scarecrow'); return; }
+    if (mode === 'day') { G.money += 200; G.ap += 6; A('build', 21, 8, 'sprinkler'); A('build', 18, 5, 'pole'); A('build', 15, 6, 'sprinkler'); A('build', 18, 9, 'scarecrow'); A('build', 20, 9, 'pipe'); A('upgrade', 21, 8); return; }
     G.money += 300;
-    G.ap += 6;
+    G.ap += 8;
     A('build', 21, 8, 'sprinkler'); A('build', 23, 8, 'sprinkler'); A('build', 18, 9, 'scarecrow'); A('build', 18, 5, 'pole'); A('build', 15, 6, 'sprinkler'); A('build', 15, 2, 'sprinkler');
-    if (mode === 'night') { G.startNight(); G.speed = 2; return; }
+    if (mode === 'night') { G.unlocked.push('tractor'); G.money += 300; A('build', 16, 8, 'tractor'); A('upgrade', 21, 8); G.startNight(); G.speed = 2; return; }
     if (mode === 'reward') { G.day = 7; G.bosses = 1; G.phase = 'reward'; G.rewardChoices = G.rollRewards(); return; }
     if (mode === 'over') { G.day = 9; G.bosses = 1; G.totalSales = 640; G.kills = 57; G.gameOver(); return; }
     // 複数日を自動で進める
-    let step = 0;
     const iv = setInterval(() => {
       if (G.phase === 'day') {
-        step++;
         for (const c of G.crops()) if (c.fsm.state === 'grown' || c.fsm.state === 'ripe') A('harvest', c.x, c.y);
         for (const [x, y] of C.startPlain) if (!G.tile(x, y).c && G.seeds.turnip > 0) A('plant', x, y, 'turnip');
         if (G.storage.length >= 3 && G.rocket.fsm.state === 'idle') G.launch('near');

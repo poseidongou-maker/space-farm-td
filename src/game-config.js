@@ -37,7 +37,7 @@ SF.CFG = {
   apClone: 4,                 // クローン1体ごとのAP
   freeAp: ['harvest', 'repair'], // AP を使わない行動(収穫は遠い畑でも 0AP。柵の修理はお金だけ)
   robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
-  housePowerCap: 10,          // 母屋だけで貯められる電力
+  housePowerCap: 12,          // 母屋だけで貯められる電力(10→12: 朝にロボとろ過装置が4使っても、夜のワナに8残る)
   wireRange: 4,               // 電源・電柱から電線が届くマス数
   trapPowerPeriod: 60,        // 夜の電力: この秒数でワナの「夜の電力」を1回分消費。1晩で使うのは1回分まで(長い夜でも表の値まで)
   waterCap: 99,               // 浄水の上限
@@ -47,8 +47,9 @@ SF.CFG = {
   soilTiles: ['waste', 'plain', 'rich', 'best'],
   poorSoilMult: 0.7,          // 好みより悪い土で育てた野菜の売値倍率
   harvestSoilMin: 1,          // 収穫でやせても、これより下がらない(1=ふつう土)
+  harvestSeeds: 1,            // 収穫するとタネがこれだけ戻る(完熟ならさらに ripeSeeds)。すぐ収穫してもタネが尽きないように
 
-  // ---- 作物(成長日数 / 売値 / 好む土 / 完熟収穫で取れるタネ) ----
+  // ---- 作物(成長日数 / 売値 / 好む土 / 完熟収穫で harvestSeeds に足して取れるタネ) ----
   crops: {
     turnip: { name: 'ルナカブ',         days: 1, price: 18,  soil: 1, ripeSeeds: 2 },
     corn:   { name: 'スターコーン',     days: 2, price: 50,  soil: 1, ripeSeeds: 2 },
@@ -59,8 +60,8 @@ SF.CFG = {
   // ---- 建物 ----
   // kind: facility=施設 / trap=ワナ / pole=電柱
   buildings: {
-    solar:     { name: 'ソーラー発電所', kind: 'facility', cost: 80,  gen: 8, source: true, note: '昼に電力+8' },
-    battery:   { name: '蓄電池',         kind: 'facility', cost: 60,  cap: 20, source: true, note: '電力を20まで貯める' },
+    solar:     { name: 'ソーラー発電所', kind: 'facility', cost: 80,  gen: 12, source: true, note: '朝に電力+12' }, // 8→12: 蓄電池を建てたら夜の電力がちゃんと増えるように
+    battery:   { name: '蓄電池',         kind: 'facility', cost: 60,  cap: 20, source: true, note: '貯められる電力+20(発電はしない。電気を作るのはソーラー)' },
     filter:    { name: '水ろ過装置',     kind: 'facility', cost: 70,  power: 2, water: 8, note: '電力2/日で浄水+8/日。4マス以内の畑に水やり' },
     refinery:  { name: '精製機',         kind: 'facility', cost: 100, note: '野菜→燃料' },
     generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },

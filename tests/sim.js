@@ -38,6 +38,25 @@ const A = G.act;
   S0.act('plant', 23, 4, 'turnip'); S0.startNight(); S0.skipNight(); S0.setSpeed(16); for (let i = 0; i < 3000 && S0.phase === 'night'; i++) frame(); for (let i = 0; i < 3; i++) frame();
   ok(S0.day === 2 && S0.tile(23, 4).c && S0.tile(23, 4).c.fsm.state === 'grown', '1日目にまいたルナカブが2日目に育つ');
 }
+// ---- 収穫でタネが戻る・電力切れの説明(はじめての人がつまずかないように) ----
+{
+  const S0 = SF.game; S0.newRun(12);
+  const t0 = S0.seeds.turnip;
+  S0.act('plant', 23, 4, 'turnip'); S0.act('plant', 24, 4, 'turnip');
+  S0.startNight(); S0.skipNight(); S0.setSpeed(16); for (let i = 0; i < 3000 && S0.phase === 'night'; i++) frame();
+  S0.act('harvest', 23, 4);
+  ok(S0.seeds.turnip === t0 - 2 + C.harvestSeeds, 'すぐ収穫してもタネが' + C.harvestSeeds + '戻る (' + S0.seeds.turnip + ')');
+  S0.startNight(); S0.skipNight(); for (let i = 0; i < 3000 && S0.phase === 'night'; i++) frame();
+  const t1 = S0.seeds.turnip;
+  ok(S0.tile(24, 4).c.fsm.state === 'ripe' && S0.act('harvest', 24, 4) && S0.seeds.turnip === t1 + C.harvestSeeds + C.crops.turnip.ripeSeeds, '完熟ならさらにタネ (' + S0.seeds.turnip + ')');
+  // 電力切れ: 夜にワナが止まると、朝にメモリが「ソーラーを増やす」と言う
+  S0.money = 999; S0.ap = 20;
+  for (const [x, y] of [[23, 8], [24, 8], [22, 6], [22, 5], [21, 6]]) S0.act('build', x, y, 'sprinkler');
+  ok(S0.toastKind === 'warn' || S0.nightDemand() <= S0.power, '電力が足りないワナは建てた時に注意 ' + S0.toastMsg);
+  S0.power = 1; S0.startNight();
+  for (let i = 0; i < 20000 && S0.phase === 'night'; i++) S0.step(C.simStep);
+  console.log('powerout morning:', S0.guide.text.slice(0, 120)); ok(S0.phase === 'day' && S0.guide.text.includes('ワナが') && S0.guide.text.includes('ソーラー') && S0.told.powerout, '電力切れの朝の説明: ' + S0.guide.text.slice(0, 80));
+}
 G.newRun();
 A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('till', 23, 6); A('plant', 23, 4, 'turnip'); A('plant', 24, 4, 'turnip'); A('build', 23, 8, 'sprinkler');
 console.log('day1 money', G.money, 'ap', G.ap, 'toast', G.toastMsg);

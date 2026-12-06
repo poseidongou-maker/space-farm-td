@@ -269,6 +269,7 @@
     G.setTempo(1.0);
     const lines = [];
     if (!first) { G.day++; G.sfx('morning'); }
+    const shutN = first ? 0 : G.nightShut || 0; G.nightShut = 0; // ゆうべ電力切れで止まったワナの数
     for (const b of G.buildings()) { b.shut = false; b.pending = false; }
     G.projs = [];
     // 夜明け: 見張りをやめる
@@ -295,6 +296,7 @@
     G.apMax += G.relics.ap;
     if (G.bonusAp) { G.apMax += G.bonusAp; lines.push('サイコロの特典で AP+' + G.bonusAp + 'メモ!'); G.bonusAp = 0; } // 運命のサイコロ
     if (tired) lines.push(`電力不足でロボ${tired}体が充電待ちメモ…`);
+    if (shutN) lines.push(`ゆうべは電力が足りず、ワナが${shutN}個止まったメモ!電気を作るのは【ソーラー発電所】(1つで毎朝+${C.buildings.solar.gen})。【蓄電池】は貯められる量を増やすだけメモ。`);
     // 施設
     for (const b of G.buildings()) {
       if (b.type === 'filter') {
@@ -453,10 +455,11 @@
         const c = t.c, ripe = c.fsm.state === 'ripe', cd = C.crops[c.crop];
         c.fsm.send('harvest');
         G.storage.push({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : C.poorSoilMult });
-        if (ripe) G.seeds[c.crop] += cd.ripeSeeds;
+        const back = (C.harvestSeeds || 0) + (ripe ? cd.ripeSeeds : 0); // 収穫でタネが戻る(完熟ならさらに +ripeSeeds)
+        G.seeds[c.crop] += back;
         t.c = null; t.soil = Math.max(C.harvestSoilMin, t.soil - 1);
         job.sfx = ripe ? 'harvest_ripe' : 'harvest'; job.crop = c.crop; job.ripe = ripe;
-        G.toast(cd.name + 'を収穫!' + (ripe ? ' 完熟なのでタネ+' + cd.ripeSeeds : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質70%)' : ''));
+        G.toast(cd.name + 'を収穫!' + (back ? ' タネ+' + back + (ripe ? '(完熟)' : '') : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質70%)' : ''));
         break;
       }
       case 'build': {
@@ -471,6 +474,7 @@
         G.updateWires();
         job.sfx = 'build'; job.b = b;
         if (d.kind === 'trap' && !b.connected) G.toast(d.name + 'は電線が届いていないメモ!電源か電柱の4マス以内に置くメモ。', 'warn');
+        else if (d.kind === 'trap' && G.nightDemand() > G.power) G.toast(`${d.name}を建てたメモ。でも今夜の電力${Math.floor(G.power)} < ワナが使う${G.nightDemand()}。足りない分のワナは夜に止まるメモ!【ソーラー発電所】を増やすメモ。`, 'warn');
         else if (d.kind === 'fence') G.toast('柵を建てたメモ。歩く敵はここを通れないメモ(耐久' + d.hp + ')。');
         else if (d.kind === 'pipe' && !b.connected) G.toast('パイプがろ過装置につながっていないメモ!ろ過装置か他のパイプの' + R.pipeLink + 'マス以内に置くメモ。', 'warn');
         else G.toast(d.name + 'を建てたメモ。' + (arg === 'filter' ? '明日の朝から浄水を作るメモ。' : arg === 'solar' ? '明日の朝から発電するメモ。' : ''));
@@ -572,7 +576,7 @@
     G.sfx('clone_start'); G.sfx('clone_done');
     G.sendRobot(C.cloner.x, C.cloner.y + 1, { tool: 'clone' });
     G.emit('clone');
-    G.say('クローンが完成したメモ!今日からさっそく働くメモ。AP+' + C.apClone + '!');
+    G.say('クローンが完成したメモ!今日からさっそく働くメモ。AP+' + C.apClone + '!' + (G.nightDemand() > G.power ? ` …でも電力を${C.clone.power}使ったので、今夜のワナの電力が足りない(${Math.floor(G.power)} < ${G.nightDemand()})メモ!` : ''));
     return true;
   };
 
@@ -615,7 +619,7 @@
   G.nightDemand = () => G.traps().filter((b) => b.connected && !b.shut).reduce((a, b) => a + C.buildings[b.type].nightPower, 0);
   G.startNight = function () {
     if (G.phase !== 'day') return;
-    G.phase = 'night'; G.nightT = 0; G.nightUsed = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0; G.rewardMult = 1;
+    G.phase = 'night'; G.nightT = 0; G.nightUsed = 0; G.nightShut = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0; G.rewardMult = 1;
     for (const b of G.buildings()) b.pending = false;
     G.setSpeed(C.nightSpeeds.includes(G.speed) ? G.speed : 1);
     G.spawnQueue = C.wave(G.day);
@@ -957,11 +961,15 @@
     if (left <= 0) return;
     const use = Math.min(left, (demand / C.trapPowerPeriod) * dt);
     G.power -= use; G.nightUsed = (G.nightUsed || 0) + use;
+    if (G.power < 1e-9 && G.nightUsed >= demand - 1e-9) { G.power = Math.max(0, G.power); return; } // 今夜の分はちょうど払い終わった(電力 = 需要の時に、最後の一瞬でワナを止めない)
     if (G.power <= 0) {
       G.power = 0;
       const [hx, hy] = houseC();
       const on = G.traps().filter((b) => b.connected && !b.shut).sort((a, b) => dist(b.x, b.y, hx, hy) - dist(a.x, a.y, hx, hy));
-      if (on.length) { on[0].shut = true; G.syncTraps(); G.toast('電力切れ!' + C.buildings[on[0].type].name + 'が止まったメモ!', 'warn'); }
+      if (on.length) {
+        on[0].shut = true; G.nightShut = (G.nightShut || 0) + 1; G.syncTraps(); G.toast('電力切れ!' + C.buildings[on[0].type].name + 'が止まったメモ!', 'warn');
+        G.explain('powerout', '電力切れメモ!ワナは母屋から遠い順に止まるメモ。夜に使える電力 = 朝の発電(ソーラー1つで+' + C.buildings.solar.gen + ')の残り。【ソーラー発電所】を増やして、貯めきれない時は【蓄電池】メモ!');
+      }
     }
   }
   function updateGuards(dt) {

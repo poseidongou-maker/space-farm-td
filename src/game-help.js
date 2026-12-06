@@ -166,7 +166,7 @@
       [I('water'), '浄水', '作物が毎朝1飲む'], [I('fertilizer'), '肥料', '土を1段階よくする'], [I('fuel'), '燃料', 'ロケット3・発電機'],
       [I('hp'), '母屋HP', '0でゲームオーバー'], [I('storage'), '倉庫', '売る前の野菜'], [I('seed'), 'タネ', '完熟で増える'],
     ]) + sec('建物', [
-      [SP('solar'), 'ソーラー', '毎朝 電力+8'], [SP('battery'), '蓄電池', '電力を貯める'], [SP('filter'), 'ろ過装置', '電気→きれいな水'],
+      [SP('solar'), 'ソーラー', '毎朝 電力+' + C.buildings.solar.gen], [SP('battery'), '蓄電池', '電力を貯める'], [SP('filter'), 'ろ過装置', '電気→きれいな水'],
       [SP('pipe'), 'パイプ', '水を遠くへ'], [SP('pole'), '電柱', '電線を遠くへ'], [SP('refinery'), '精製機', '野菜→燃料'],
       [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く'],
     ]) + sec('作物・敵', Object.keys(C.crops).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
@@ -261,7 +261,7 @@
   const STEPS = [
     { id: 'solar', name: '電気を見る', hoverAt: solarTile, base: () => 0, done: () => hoverT > 0.7 || !solarTile(),
       target: () => { const f = solarTile(); return f ? { tile: f, label: 'ソーラーにマウスを乗せる' } : {}; },
-      text: 'ワタシは解説ロボのメモリだメモ!母屋のそばに【ソーラー発電所】がもう建ってるメモ。毎朝 電力+8。マウスを乗せると、電気がどこへ流れるか見えるメモ!', nodim: true, dropTool: true },
+      text: 'ワタシは解説ロボのメモリだメモ!母屋のそばに【ソーラー発電所】がもう建ってるメモ。毎朝 電力+' + C.buildings.solar.gen + '。マウスを乗せると、電気がどこへ流れるか見えるメモ!', nodim: true, dropTool: true },
     { id: 'filter', name: '水を見る', hoverAt: filterTile, base: () => 0, done: () => hoverT > 0.7 || !filterTile(),
       target: () => { const f = filterTile(); return f ? { tile: f, label: 'ろ過装置にマウスを乗せる' } : {}; },
       text: 'となりは【水ろ過装置】メモ。電気で浄水を作って、' + R.waterReach + 'マス以内(青い範囲)の畑に【自動で】水やりするメモ。マウスを乗せて水の流れを見るメモ!', nodim: true, dropTool: true },
@@ -575,7 +575,7 @@
   // ゲームのイベント
   // =====================================================================
   const BHINT = {
-    solar: '毎朝 電力+8!', battery: '電力を20まで貯めておけるメモ', filter: '電力2 → 浄水8。青い範囲に水やり', pipe: '水の届く範囲を延ばすメモ',
+    solar: '毎朝 電力+' + C.buildings.solar.gen + '!', battery: '貯められる電力+' + C.buildings.battery.cap + '!(発電はしないメモ)', filter: '電力2 → 浄水8。青い範囲に水やり', pipe: '水の届く範囲を延ばすメモ',
     pole: '電線を' + C.wireRange + 'マス延ばすメモ', fence: '歩く敵は通れない!となりの柵とつながるメモ', refinery: '野菜 → 燃料(ロケット・発電機用)', generator: '夜に電力が足りない時、燃料を燃やす',
   };
   G.on(function (type, d) {

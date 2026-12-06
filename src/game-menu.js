@@ -141,7 +141,7 @@
   function cropInfo(c) {
     const cd = C.crops[c.crop], left = cd.days - c.days, rows = [];
     const st = c.fsm.state;
-    if (st === 'ripe') rows.push({ ic: 'harvest', t: '完熟!収穫でタネ+' + cd.ripeSeeds, cls: 'good' });
+    if (st === 'ripe') rows.push({ ic: 'harvest', t: '完熟!収穫でタネ+' + ((C.harvestSeeds || 0) + cd.ripeSeeds), cls: 'good' });
     else if (st === 'grown') rows.push({ ic: 'harvest', t: '収穫できる(あと1日で完熟)', cls: 'good' });
     else rows.push({ ic: 'wait', t: `あと${left}日で収穫(${c.days}/${cd.days}日)` });
     if (c.dry || !G.watered(c.x, c.y)) rows.push({ ic: 'water', t: '水が届かない → 育たない', cls: 'bad' });
@@ -227,8 +227,8 @@
       out.title = cd.name; out.sprite = c.crop;
       out.rows = cropInfo(c).concat(out.rows);
       const fr = fertileRow(t); if (fr) out.rows.push(fr);
-      if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: st === 'ripe' ? 'タネ+' + cd.ripeSeeds : '' }));
-      if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネ+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
+      if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: 'タネ+' + ((C.harvestSeeds || 0) + (st === 'ripe' ? cd.ripeSeeds : 0)) }));
+      if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネがさらに+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
       if (st === 'seed' || st === 'sprout' || st === 'grown') out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: c.soilAtPlant < cd.soil ? '土を良くして品質アップ' : '土を1段階良くする' }));
       return out;
     }

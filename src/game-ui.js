@@ -696,7 +696,8 @@
   const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['guard', '', 'attack'], ['night', '夜にする', 'night']];
   let lastBar = '';
   function toolbar() {
-    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.money, G.unlocked.join(), JSON.stringify(G.seeds)].join('|');
+    // 夜はお金(撃破の賞金で何度も変わる)をキーに入れない: 作り直すとクリック中のボタンが入れ替わり、速度ボタンのクリックが消える
+    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds)].join('|');
     if (key === lastBar) return; lastBar = key;
     MN.hideBuildPop();
     const day = G.phase === 'day';

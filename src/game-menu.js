@@ -19,7 +19,7 @@
     ap: ['A', '#ffd27a'], money: ['C', '#ffcf3a'], power: ['電', '#ffe060'], water: ['水', '#6ab8ff'], fertilizer: ['肥', '#c890ff'], fuel: ['燃', '#ff9a4a'],
     seed: ['種', '#9ce070'], hp: ['♥', '#ff6a7a'], attack: ['攻', '#ff8a6a'], rate: ['速', '#ffd27a'], range: ['射', '#80f0ff'], area: ['範', '#ffb060'],
     slow: ['遅', '#b0a0ff'], eco: ['省', '#90f0a0'], air: ['空', '#a0d0ff'], pierce: ['貫', '#ffa0d0'], fire: ['発', '#ffb080'], dmgdone: ['与', '#ff9a6a'], till: ['耕', '#c08a5a'], plant: ['種', '#9ce070'], harvest: ['収', '#ffd060'],
-    build: ['建', '#a0b0ff'], rocket: ['船', '#e0e0f0'], refine: ['精', '#d09060'], clone: ['複', '#e0a0ff'], demolish: ['撤', '#ff7a7a'], upgrade: ['強', '#ffe060'],
+    build: ['建', '#a0b0ff'], repair: ['修', '#ffd27a'], fence: ['柵', '#c89a6a'], rocket: ['船', '#e0e0f0'], refine: ['精', '#d09060'], clone: ['複', '#e0a0ff'], demolish: ['撤', '#ff7a7a'], upgrade: ['強', '#ffe060'],
     info: ['i', '#80f0ff'], target: ['狙', '#ff9ac0'], night: ['夜', '#8090ff'], kill: ['撃', '#ff8a8a'], storage: ['倉', '#d0b080'], wait: ['待', '#a0a0c0'],
   };
   M.icon = function (name, cls) {
@@ -29,8 +29,8 @@
     return `<i class="ic fb ${cls || ''}" style="--c:${fb[1]}">${fb[0]}</i>`;
   };
   // 建物・作物のスプライト(16x16)を小さな画像に
-  const BUILD_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', cloner: 'cloner.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', house: 'house.on', rocket: 'rocket.idle' };
-  const FBCOL = { solar: '#3060c0', battery: '#50d080', filter: '#60c0e0', refinery: '#a07050', generator: '#806040', pole: '#a0a0a0', pipe: '#5a8ab8', sprinkler: '#4aa0ff', scarecrow: '#ffb040', tractor: '#d04a3a', turnip: '#efe6ff', corn: '#f0d040', tomato: '#ff5060', melon: '#80ffd0', house: '#d08860', rocket: '#e0e0f0', cloner: '#c070e0' };
+  const BUILD_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', cloner: 'cloner.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', fence: 'fence.m10s0', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', house: 'house.on', rocket: 'rocket.idle' };
+  const FBCOL = { solar: '#3060c0', battery: '#50d080', filter: '#60c0e0', refinery: '#a07050', generator: '#806040', pole: '#a0a0a0', pipe: '#5a8ab8', fence: '#a87a4a', sprinkler: '#4aa0ff', scarecrow: '#ffb040', tractor: '#d04a3a', turnip: '#efe6ff', corn: '#f0d040', tomato: '#ff5060', melon: '#80ffd0', house: '#d08860', rocket: '#e0e0f0', cloner: '#c070e0' };
   M.sprite = function (key, cls) {
     const ref = BUILD_REF[key] || (C.crops[key] ? key + '.grown' : key);
     const u = spriteUrl(ref);
@@ -125,6 +125,7 @@
     if (!c) return '';
     let h = '';
     if (c.ap) h += `<span class="cc ap${c.ap > 1 ? ' far' : ''}">${M.icon('ap')}${c.ap}</span>`;
+    else if (c.free) h += `<span class="cc ap free" title="AP を使わない">${M.icon('ap')}0</span>`;
     if (c.money) h += `<span class="cc mo${G.money < c.money ? ' lack' : ''}">${M.icon('money')}${c.money}</span>`;
     if (c.refund) h += `<span class="cc rf">${M.icon('money')}+${c.refund}</span>`;
     if (c.fert) h += `<span class="cc${G.fert < c.fert ? ' lack' : ''}">${M.icon('fertilizer')}${c.fert}</span>`;
@@ -184,13 +185,13 @@
     }
     if (fixed === 'cloner') {
       out.title = '複製機'; out.sprite = 'cloner';
-      out.rows.push({ ic: 'clone', t: G.cloning ? '複製中(明日の朝に完成)' : `ロボ ${G.robots.length}体` });
-      out.entries.push(E({ id: 'clone', label: 'クローン作成', icon: 'clone', key: 'C', cost: { ap: 1, money: C.clone.cost }, note: '電力' + C.clone.power + '・翌朝からAP+' + C.apClone, err: G.checkClone(), run: () => G.makeClone() }));
+      out.rows.push({ ic: 'clone', t: `ロボ ${G.robots.length}体(作るとすぐ働く)` });
+      out.entries.push(E({ id: 'clone', label: 'クローン作成', icon: 'clone', key: 'C', cost: { ap: 1, money: C.clone.cost }, note: '電力' + C.clone.power + '・すぐに今日からAP+' + C.apClone, err: G.checkClone(), run: () => G.makeClone() }));
       return out;
     }
     if (t.type === 'path') { out.title = '敵の通り道'; out.rows.push({ ic: 'info', t: 'ここには何も置けないメモ。夜は敵がここを通る。' }); out.rows.push({ ic: 'slow', t: `今夜のバッタのにおい範囲: ${G.smellRadius()}マス`, cls: 'bad' }); return out; }
     if (t.type === 'water') { out.title = '池'; out.rows.push({ ic: 'water', t: 'きれいな池。ここには何も置けないメモ。' }); return out; }
-    if (far) out.rows.push({ ic: 'ap', t: `母屋から遠い: 作業は AP+${C.rules.farExtraAp}`, cls: 'warn' });
+    if (far) out.rows.push({ ic: 'ap', t: `母屋から遠い: 作業は AP+${C.rules.farExtraAp}(収穫は AP 0)`, cls: 'warn' });
     if (t.b) {
       const b = t.b, d = C.buildings[b.type];
       out.title = d.name; out.sprite = b.type;
@@ -207,6 +208,12 @@
         out.entries.push(actE('demolish', x, y, null, '撤去', 'demolish', 'X'));
       } else {
         if (d.kind === 'pole') { out.rows.push(b.connected ? { ic: 'power', t: '電線につながっている', cls: 'good' } : { ic: 'power', t: '電線が届いていない', cls: 'bad' }); out.rows.push({ ic: 'range', t: `電線を${C.wireRange}マス延ばす` }); }
+        else if (d.kind === 'fence') {
+          const k = b.hp / b.maxHp;
+          out.rows.push({ ic: 'hp', t: `耐久 ${Math.ceil(b.hp)}/${b.maxHp}` + (k >= 1 ? '' : k > 0.66 ? '(少し傷んでいる)' : k > 0.33 ? '(ひびが入っている)' : '(こわれそう!)'), cls: k > 0.66 ? (k >= 1 ? 'good' : '') : 'bad' });
+          out.rows.push({ ic: 'info', t: '歩く敵は通れない(よけるか、かじって壊す)。カラスは飛びこえる' });
+          out.entries.push(actE('repair', x, y, null, '修理', 'repair', 'F', { note: '耐久を' + b.maxHp + 'まで回復' }));
+        }
         else if (d.kind === 'pipe') { out.rows.push(b.connected ? { ic: 'water', t: 'ろ過装置につながっている', cls: 'good' } : { ic: 'water', t: 'ろ過装置につながっていない', cls: 'bad' }); out.rows.push({ ic: 'range', t: `${C.rules.waterReach}マス以内の畑に水やり` }); }
         else out.rows.push({ ic: 'info', t: d.note });
         if (b.type === 'filter') out.rows.push({ ic: 'water', t: `浄水 ${G.water} / 水やり範囲 ${C.rules.waterReach}マス` });
@@ -243,7 +250,7 @@
       const c = C.crops[k], ok = soilMatch(G.tile(x, y).soil, k);
       return actE('plant', x, y, k, c.name, 'seed', String(i + 1), { sprite: k, count: G.seeds[k], note: `${c.days}日・${c.price}C・${C.soilNames[c.soil]}${ok ? '' : '(土が合わない)'}`, warn: !ok });
     });
-    if (kind === 'build') return C.buildMenu.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : '0', { sprite: k, type: k }));
+    if (kind === 'build') return C.buildMenu.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : i === 9 ? '0' : '-', { sprite: k, type: k }));
     if (kind === 'prio') return C.priorities.map(([p, name], i) => E({ id: 'prio-' + p, label: name, icon: 'target', key: String(i + 1), checked: parent.b.priority === p, note: { first: '母屋に一番近い敵', strong: 'HPが一番多い敵', near: 'ワナに一番近い敵' }[p], run: () => G.setPriority(parent.b, p) }));
     return [];
   };
@@ -256,7 +263,9 @@
   function stageXY(cx, cy) { const r = $('stage').getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top, w: r.width, h: r.height }; }
   M.open = function (x, y, clientX, clientY) {
     const data = M.entriesFor(x, y); if (!data) return;
+    if (sel) M.deselect(); // 情報パネルとメニューを重ねない
     const had = !!cur;
+    cancelPend();
     cur = { x, y, data, cx: clientX, cy: clientY, sub: null };
     M.hideTip();
     renderMenu(true);
@@ -264,6 +273,7 @@
   };
   M.close = function (silent) {
     if (!cur) return;
+    cancelPend();
     cur = null; const b = box(); b.innerHTML = ''; b.className = 'hidden';
     if (ui().setPreview) ui().setPreview(null);
     if (!silent) G.sfx('ui_close');
@@ -318,11 +328,12 @@
   function subHtml() {
     const e = cur.data.entries[cur.sub];
     cur.subData = M.subEntries(e.sub, cur.x, cur.y, e);
+    const anim = cur.subAnim ? ' anim' : ''; cur.subAnim = false;
     if (e.sub === 'build') {
       const cards = cur.subData.map((s, i) => `<div class="bc mi${s.err ? ' dis' : ''}${cur.hoverType === s.type ? ' hov' : ''}${cur.subFocus === i ? ' kf' : ''}" data-s="${i}">${M.sprite(s.type, 'big')}<span class="nm">${esc(s.label)}</span><span class="pr">${C.buildings[s.type].kind === 'trap' && !G.unlocked.includes(s.type) ? '未解放' : C.buildings[s.type].cost + 'C'}</span><kbd>${s.key}</kbd></div>`).join('');
-      return `<div class="flyout build anim"><div class="grid">${cards}</div><div class="detail">${buildDetail(cur.hoverType)}</div></div>`;
+      return `<div class="flyout build${anim}"><div class="grid">${cards}</div><div class="detail">${buildDetail(cur.hoverType)}</div></div>`;
     }
-    return `<div class="flyout anim">${cur.subData.map((s, i) => entryHtml(s, i, true).replace('data-i=', 'data-s=')).join('')}</div>`;
+    return `<div class="flyout${anim}">${cur.subData.map((s, i) => entryHtml(s, i, true).replace('data-i=', 'data-s=')).join('')}</div>`;
   }
   // 建物の詳細(ワナならレーダーチャート)
   function buildDetail(type) {
@@ -334,18 +345,72 @@
     if (s && s.err) h += `<div class="why">${esc(s.err)}</div>`;
     return h;
   }
+  // 親メニューの行にマウスが来たとき(フォーカス・プレビュー・音)。サブメニューの開け閉めは hoverIntent() で決める
+  function focusRow(i) {
+    const b = box(), e = cur.data.entries[i]; if (!e) return;
+    if (cur.hoverRow === i) return;
+    cur.hoverRow = i;
+    G.sfx('ui_hover', { volume: 0.4 });
+    cur.focus = i; b.querySelectorAll('.menu .mi.kf').forEach((q) => q.classList.remove('kf'));
+    const m = b.querySelector('.menu');
+    if (m) m.classList.toggle('show-pv', !!e.preview);
+    if (cur.sub == null || cur.sub === i) setPreviewFor(e);
+  }
+  // サブメニューを i の行に切り替える(i の行にサブメニューがなければ閉じる)
+  function activate(i) {
+    cancelPend();
+    if (!cur) return;
+    const e = cur.data.entries[i]; if (!e) return;
+    if (e.sub && cur.sub !== i) { cur.sub = i; cur.hoverType = null; cur.subFocus = null; cur.subAnim = true; renderMenu(false); }
+    else if (!e.sub && cur.sub != null) { cur.sub = null; cur.subFocus = null; renderMenu(false); }
+    setPreviewFor(e);
+  }
+  // ---- サブメニューの「ホバーの意図」 ----
+  // 開いているサブメニューへ斜めに動かす途中で、ほかの親の行(肥料・建設など)を通ってもすぐには切り替えない。
+  // ・サブメニューの方へ動いている(マウスの少し前の位置を頂点に、サブメニューの手前のふちへの三角形の中)なら INTENT_MS 待つ
+  // ・そうでなくても DWELL_MS はその行にとどまった時だけ切り替える(さっと通りすぎただけでは変わらない)
+  // ・サブメニューの上にいる間・開いた親の行の上にいる間は、待っている切り替えを取り消す。メニューの外に出ても閉じない
+  const INTENT_MS = 320, DWELL_MS = 140;
+  let pend = null; const trail = [];
+  function cancelPend() { if (pend) { clearTimeout(pend.timer); pend = null; } }
+  function armPend(i, ms) {
+    if (pend && pend.i === i && pend.ms <= ms && ms === DWELL_MS) return; // 同じ行で短い待ちはそのまま
+    cancelPend();
+    pend = { i, ms, timer: setTimeout(() => { const p = pend; pend = null; if (cur && p && cur.hoverRow === p.i && !cur.overFly) activate(p.i); }, ms) };
+  }
+  function towardFly(x, y) {
+    const f = box().querySelector('.flyout'); if (!f || trail.length < 2) return false;
+    const r = f.getBoundingClientRect(), [ax, ay] = trail[0];
+    const ex = (r.left + r.right) / 2 < ax ? r.right : r.left; // サブメニューの手前のふち
+    if (Math.abs(x - ax) < 0.5 && Math.abs(y - ay) < 0.5) return !!(pend && pend.ms === INTENT_MS);
+    if ((ex - ax) * (x - ax) <= 0) return false;                // サブメニューと反対へ動いた
+    const by = r.top - 24, cy = r.bottom + 24;                    // 三角形 A(少し前の位置) / B(ふちの上) / C(ふちの下)
+    const s = (bx, byy, cx, cyy) => (x - cx) * (byy - cyy) - (bx - cx) * (y - cyy);
+    const d1 = s(ax, ay, ex, by), d2 = s(ex, by, ex, cy), d3 = s(ex, cy, ax, ay);
+    const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+    return !(neg && pos);
+  }
+  function hoverIntent(ev) {
+    if (!cur) { trail.length = 0; return; }
+    const now = performance.now();
+    trail.push([ev.clientX, ev.clientY, now]);
+    while (trail.length > 2 && now - trail[1][2] > 90) trail.shift();
+    const tg = ev.target, inFly = !!(tg && tg.closest && tg.closest('#ctx .flyout'));
+    const row = !inFly && tg && tg.closest ? tg.closest('#ctx .menu .mi') : null;
+    cur.overFly = inFly;
+    if (inFly) { cancelPend(); return; }
+    if (!row) { cur.hoverRow = null; cancelPend(); return; }       // 親メニューの見出し・すき間・メニューの外: 今のまま
+    const i = +row.getAttribute('data-i'), e = cur.data.entries[i];
+    focusRow(i);
+    if (cur.sub === i) { cancelPend(); return; }                  // 開いている親の行
+    if (cur.sub == null) { if (e.sub) activate(i); return; }      // まだ何も開いていない: すぐ開く
+    armPend(i, towardFly(ev.clientX, ev.clientY) ? INTENT_MS : DWELL_MS);
+  }
+  document.addEventListener('mousemove', hoverIntent, true);
   function wire(b) {
     b.querySelectorAll('.menu .mi').forEach((el) => {
       const i = +el.getAttribute('data-i'), e = cur.data.entries[i];
-      el.onmouseenter = () => {
-        G.sfx('ui_hover', { volume: 0.4 });
-        cur.focus = i; b.querySelectorAll('.menu .mi.kf').forEach((q) => q.classList.remove('kf'));
-        if (e.preview) b.querySelector('.menu').classList.add('show-pv'); else b.querySelector('.menu').classList.remove('show-pv');
-        if (e.sub && cur.sub !== i) { cur.sub = i; cur.hoverType = null; renderMenu(false); }
-        else if (!e.sub && cur.sub != null) { cur.sub = null; renderMenu(false); }
-        setPreviewFor(e);
-      };
-      el.onclick = (ev) => { ev.stopPropagation(); runEntry(e, i); };
+      el.onclick = (ev) => { ev.stopPropagation(); cancelPend(); runEntry(e, i); };
     });
     b.querySelectorAll('.flyout .mi').forEach((el) => {
       const i = +el.getAttribute('data-s'), s = cur.subData[i];
@@ -369,7 +434,7 @@
     else ui().setPreview(null);
   }
   function runEntry(e, i) {
-    if (e.sub) { if (e.err) { G.toast(e.err, 'err'); return; } cur.sub = cur.sub === i ? null : i; renderMenu(false); return; }
+    if (e.sub) { if (e.err) { G.toast(e.err, 'err'); return; } if (cur.sub !== i) { cur.sub = i; cur.hoverType = null; cur.subFocus = null; cur.subAnim = true; renderMenu(false); } return; }
     if (e.hint) return;
     if (e.err) { G.toast(e.err, 'err'); shakeItem(i); return; }
     M.close(true);
@@ -402,7 +467,7 @@
   function openSubByKey() {
     const e = cur.data.entries[cur.focus]; if (!e || !e.sub) return false;
     if (e.err) { G.toast(e.err, 'err'); return true; }
-    cur.sub = cur.focus; cur.hoverType = null; renderMenu(false); focusSub(0); return true;
+    cur.sub = cur.focus; cur.hoverType = null; cur.subAnim = true; renderMenu(false); focusSub(0); return true;
   }
   M.key = function (ev) {
     if (!cur) return false;

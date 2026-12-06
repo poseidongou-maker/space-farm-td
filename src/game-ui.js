@@ -286,7 +286,7 @@
       region(smellCover(), `rgba(255,50,70,${0.12 + 0.06 * a})`, `rgba(255,120,120,${0.6 + 0.35 * a})`, true);
     }
     // 遠い場所(AP+1)の境界
-    if (day && tool) region((x, y) => G.isFar(x, y), 'rgba(0,0,0,0.10)', 'rgba(255,255,255,0.35)', true);
+    if (day && tool && tool !== 'harvest') region((x, y) => G.isFar(x, y), 'rgba(0,0,0,0.10)', 'rgba(255,255,255,0.35)', true);
     // ワナの射程
     if (at && kind === 'trap') { const st = G.trapStats(b, 1); rangeCircle(at.x + 0.5, at.y + 0.5, st.range + 0.5, '#80ff80c0', 'rgba(128,255,128,0.08)'); }
     const sel = MN.selected();
@@ -365,7 +365,15 @@
     vctx.drawImage(low, 0, 0, cv.width, cv.height);
   }
   // 影のパス(地面の上、エンティティの前)
+  // 柵: となりの柵とつながる形(N1 E2 S4 W8)と、こわれ具合(0〜2)
+  const isFenceAt = (x, y) => { const t = G.tile(x, y); return !!(t && t.b && t.b.type === 'fence'); };
+  function fenceRef(b) {
+    const m = (isFenceAt(b.x, b.y - 1) ? 1 : 0) | (isFenceAt(b.x + 1, b.y) ? 2 : 0) | (isFenceAt(b.x, b.y + 1) ? 4 : 0) | (isFenceAt(b.x - 1, b.y) ? 8 : 0);
+    const k = b.maxHp ? b.hp / b.maxHp : 1;
+    return 'fence.m' + m + 's' + (k > 0.66 ? 0 : k > 0.33 ? 1 : 2);
+  }
   function buildingRef(b) {
+    if (b.type === 'fence') return fenceRef(b);
     if (b.type === 'pole') return SF.getAnim(b.connected ? 'pole.on' : 'pole.off') ? (b.connected ? 'pole.on' : 'pole.off') : 'pole.on';
     if (b.type === 'pipe') return SF.getAnim(b.connected ? 'pipe.on' : 'pipe.off') ? (b.connected ? 'pipe.on' : 'pipe.off') : 'pipe.on';
     return b.fsm && b.fsm.anim;
@@ -376,7 +384,7 @@
       const x = px(b.x + 0.5), y = py(b.y + 0.5), dp = FX.dropPose(b);
       if (dp) { blob(x + 1, y, Math.max(4, 12 + dp.dy / 4), Math.max(0.3, 1 + dp.dy / 60)); continue; }
       const ref = buildingRef(b);
-      if (!castShadow(ref, b.type === 'pole' || b.type === 'pipe' ? clock : b.fsm.t, x, y, b.aimX != null && b.aimX < 0 && b.type === 'tractor')) blob(x + 1, y, 11);
+      if (!castShadow(ref, b.type === 'pole' || b.type === 'pipe' || b.type === 'fence' ? clock : b.fsm.t, x, y, b.aimX != null && b.aimX < 0 && b.type === 'tractor')) blob(x + 1, y, 11);
     }
     for (const c of G.crops()) castShadow(c.fsm.anim, c.fsm.t, px(c.x + 0.5), py(c.y + 0.5), false);
     if (!castShadow(G.houseFsm.anim, G.houseFsm.t, px(C.house.x + 1), py(C.house.y + 1.5), false)) blob(px(C.house.x + 1) + 2, py(C.house.y + 1.5), 26);
@@ -417,6 +425,17 @@
     drawBuildingBody(b, x, y);
   }
   function drawBuildingBody(b, x, y) {
+    if (b.type === 'fence') {
+      const sh = b.hitT > 0 ? Math.round(Math.sin(b.hitT * 90)) : 0; // かじられるとゆれる
+      if (!spr(fenceRef(b), x + sh, y)) { ctx.fillStyle = '#5a3a24'; ctx.fillRect(x - 8, y - 11, 16, 2); ctx.fillRect(x - 8, y - 6, 16, 2); ctx.fillStyle = '#a87a4a'; ctx.fillRect(x - 1, y - 13, 2, 12); }
+      if (b.hp < b.maxHp) { // 傷んだら耐久のバー
+        const w = 12, bx = x - w / 2, by = y - 17, k = Math.max(0, b.hp / b.maxHp);
+        ctx.fillStyle = '#1a0808'; ctx.fillRect(bx - 1, by - 1, w + 2, 4);
+        ctx.fillStyle = k > 0.66 ? '#8ad060' : k > 0.33 ? '#ffc040' : '#ff5040'; ctx.fillRect(bx, by, Math.ceil(w * k), 2);
+        ctx.fillStyle = '#ffffff60'; ctx.fillRect(bx, by, Math.ceil(w * k), 1);
+      }
+      return;
+    }
     if (b.type === 'pole') { if (!spr(b.connected ? 'pole.on' : 'pole.off', x, y) && !spr('pole.on', x, y)) fallback('pole', 'on', clock, x, y); return; }
     if (b.type === 'pipe') {
       if (spr(b.connected ? 'pipe.on' : 'pipe.off', x, y) || spr('pipe.on', x, y)) return;
@@ -861,7 +880,7 @@
     }
     // 道具を持っていない時は【左クリック】でそのマスのアクションメニューを開く(右クリックでも同じ)
     if (G.modalOpen) return;
-    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { MN.select(tl.b); MN.open(t.x, t.y, e.clientX, e.clientY); return; }
+    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected()) MN.deselect(); MN.open(t.x, t.y, e.clientX, e.clientY); return; } // 情報パネルはメニューの【情報】から(2枚重ねない)
     if (MN.selected()) MN.deselect();
     if (tl.c && G.phase === 'day') { if (e.detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, e.clientX, e.clientY); }); }
     else MN.open(t.x, t.y, e.clientX, e.clientY);

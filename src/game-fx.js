@@ -101,6 +101,18 @@
         else if (d.tool === 'clone') burst(x, y - 8, 14, ['#e0a0ff', '#80f0ff', '#fff'], { s0: 10, s1: 35, extra: { add: true } });
         break;
       }
+      case 'fenceHit': { // 柵をかじる: 木くず
+        const x = px(d.b.x + 0.5), y = py(d.b.y + 0.5) - 7;
+        if (G.speed < 16) burst(x, y, 3, ['#d8c8a0', '#8a5a36', '#a89878'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 12, s1: 30, extra: { g: 120, life: 0.5 } });
+        break;
+      }
+      case 'fenceBreak': { // 柵がこわれる: 板が飛び散る
+        const x = px(d.b.x + 0.5), y = py(d.b.y + 0.5) - 6;
+        burst(x, y, 14, ['#d8c8a0', '#8a5a36', '#5e3a24', '#a89878'], { a0: Math.PI * 1.05, a1: Math.PI * 1.95, s0: 25, s1: 70, extra: { g: 170, size: 2 } });
+        spriteFx('fx.dust', x, y + 6);
+        FX.shake(1.2, 0.15);
+        break;
+      }
       case 'watered':
         for (const c of G.crops()) if (!c.dry && !c.thirsty) burst(px(c.x + 0.5), py(c.y + 0.5) - 4, 3, ['#80c8ff', '#c0e8ff'], { a0: Math.PI * 1.3, a1: Math.PI * 1.7, s0: 6, s1: 15, extra: { g: 40, life: 0.8 } });
         break;

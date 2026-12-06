@@ -821,6 +821,71 @@ def pipe(on=False, i=0):
     if on and i == 7: c.px(13, 13, 'c')
     return c
 
+# ---------------- fence (柵): autotile by neighbours N=1 E=2 S=4 W=8, damage stage 0/1/2 ----------------
+# 16x16, the tile itself (origin = bottom centre). A centre post; rails run to the connected sides so that
+# neighbouring fence tiles join (horizontal / vertical / corners / T / cross). Isolated pieces get a short
+# two-post section. Damage: 1 = cracks and a split plank, 2 = upper rail snapped and hanging, splinters on the ground.
+def fence(mask=0, stage=0):
+    c = Cv()
+    N, E, S, W = mask & 1, mask & 2, mask & 4, mask & 8
+    R1, R2 = 5, 10                                             # upper / lower rail rows (2px each, ground shows between)
+    def hrail(x0, x1):
+        for y, bot in ((R1, 'b'), (R2, 'B')):
+            c.rect(x0, y, x1 - x0 + 1, 1, 'u'); c.rect(x0, y + 1, x1 - x0 + 1, 1, bot)
+            for x in range(x0, x1 + 1):
+                if x % 5 == 2: c.px(x, y, 'U')                  # wood grain
+    def vrail(y0, y1):
+        c.rect(6, y0, 1, y1 - y0 + 1, 'b'); c.rect(7, y0, 2, y1 - y0 + 1, 'u'); c.rect(9, y0, 1, y1 - y0 + 1, 'B')
+        for y in range(y0, y1 + 1):
+            if (y % 4) == 1: c.rect(7, y, 2, 1, 'U')            # plank seams
+    def post(x, top=3, bot=14, w=2):
+        c.rect(x, top + 1, 1, bot - top, 'b')
+        if w > 1: c.rect(x + 1, top + 1, w - 1, bot - top, 'B')
+        c.rect(x, top, w, 1, 'U')
+        c.px(x, bot, 'd')
+        if w > 1: c.px(x + 1, bot, 'D')
+    iso = not (E or W or N or S)
+    if N: vrail(0, 4)
+    if S: vrail(12, 15)
+    if W: hrail(0, 6)
+    if E: hrail(9, 15)
+    if iso:
+        hrail(2, 13)
+        post(2, 4, 13, 1); post(13, 4, 13, 1)
+    post(7)
+    c.px(7, R1, 'G'); c.px(8, R2 + 1, 'G')                     # nails
+    if stage >= 1:   # cracks: dark splits with a pale edge
+        cracks = [(8, 4, 'D'), (7, 8, 'D'), (7, 9, 'u'), (8, 12, 'D')]
+        if W or iso: cracks += [(3, R1, 'D'), (4, R1 + 1, 'D'), (5, R1 + 1, 'd'), (2, R2, 'D'), (3, R2, 'w')]
+        if E: cracks += [(11, R1, 'D'), (12, R1 + 1, 'D'), (13, R1 + 1, 'd'), (13, R2 + 1, 'D'), (12, R2, 'w')]
+        if N: cracks += [(7, 2, 'D'), (8, 1, 'D')]
+        if S: cracks += [(8, 13, 'D'), (7, 14, 'd')]
+        for x, y, col in cracks:
+            if c.get(x, y) != '.': c.px(x, y, col)
+    if stage >= 2:
+        if W or iso:   # upper-left rail snapped: gap, the loose end hangs down
+            x0 = 0 if not iso else 2
+            for x in range(x0 + 2, x0 + 5): c.px(x, R1, '.'); c.px(x, R1 + 1, '.')
+            c.px(x0 + 5, R1 + 2, 'u'); c.px(x0 + 5, R1 + 3, 'b'); c.px(x0 + 1, R1 + 2, 'b')
+        if E:          # lower-right rail split
+            for x in (11, 12): c.px(x, R2, '.'); c.px(x, R2 + 1, '.')
+            c.px(13, R2 + 2, 'B'); c.px(10, R2 + 2, 'b')
+        if N and not (E or W): c.px(7, 1, '.'); c.px(8, 2, '.'); c.px(8, 1, 'd')
+        if S and not (E or W): c.px(7, 13, '.'); c.px(8, 14, 'd')
+        c.px(7, 3, 'D'); c.px(8, 3, '.'); c.px(8, 4, 'D'); c.px(7, 7, 'D')   # split post top
+    c.outline()
+    if stage >= 2:   # a couple of splinters on the ground
+        for x, y, col in ((4, 15, 'u'), (11, 15, 'b')):
+            if c.get(x, y) == '.': c.px(x, y, col)
+    return c
+
+def fence_sprites():
+    fr = {}
+    for st in range(3):
+        for m in range(16):
+            fr['m%ds%d' % (m, st)] = (1, True, [fence(m, st)])
+    return fr
+
 def props_sprites():
     p = {}
     # pole: insulators pulse, wires sway, an occasional arc crackles and fades (8 @8)
@@ -860,6 +925,8 @@ ICONS = {
  'clone':     [".CCCC.", "CcooCC", "CoKKoC", "CooooC", "GGGGGG", "gggggg"],
  'demolish':  ["rr..rR", ".rrRR.", "..rR..", ".rrRR.", "rr..RR", "......"],
  'upgrade':   ["..ee..", ".eeee.", "eeeeee", "..nn..", "..nn..", "..nn.."],
+ 'repair':    ["gg..gg", "gwg.gw", ".gwgg.", "..bB..", ".bB...", "bB...."],
+ 'fence':     ["b.b.b.", "uuuuuu", "bBbBbB", "uuuuuu", "bBbBbB", "d.d.d."],
  'info':      [".qqqq.", "qqwwqq", "qqqqqq", "qqwwqq", "qqwwqq", ".qqqq."],
 }
 

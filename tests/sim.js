@@ -261,3 +261,101 @@ function nightRun(speed, seed, fps) {
   console.log('tutorial ok: day', G.day, 'phase', G.phase);
 }
 if (SF.errors.length) process.exitCode = 1;
+
+// ---- 収穫は AP を使わない(遠い畑でも)----
+{
+  G.newRun(21); G.phase = 'day';
+  const grow = (x, y, k) => { const t = G.tile(x, y); t.soil = 1; t.c = { crop: k, x, y, fsm: new SF.Fsm('crop', k), days: C.crops[k].days, soilAtPlant: 1, thirsty: false, dry: false }; G.syncCrop(t.c); return t.c; };
+  grow(23, 4, 'turnip'); grow(2, 1, 'turnip');
+  ok(G.isFar(2, 1), '(2,1) は遠い');
+  const c0 = G.cost('harvest', 2, 1), ap0 = G.ap;
+  ok(c0.ap === 0 && c0.free, '収穫のコストは AP 0 ' + JSON.stringify(c0));
+  ok(A('harvest', 23, 4) && A('harvest', 2, 1) && G.ap === ap0, '収穫しても AP が減らない (' + ap0 + '→' + G.ap + ')');
+  grow(23, 5, 'turnip'); G.ap = 0;
+  ok(!G.check('harvest', 23, 5) && A('harvest', 23, 5) && G.storage.length === 3, 'AP 0 でも収穫できる');
+  const me = MN.entriesFor(24, 4); // 空いた畑。収穫のメニュー行は AP なし
+  grow(24, 4, 'turnip'); const h = MN.entriesFor(24, 4).entries.find((e) => e.id === 'harvest');
+  ok(h && !h.err && h.cost.ap === 0, 'メニューの収穫も AP 0 ' + (h && h.err)); void me;
+}
+
+// ---- クローンはその場で完成(今日から働く)----
+{
+  G.newRun(22); G.phase = 'day';
+  G.money = 300; G.power = 20;
+  const ap0 = G.ap, apMax0 = G.apMax, n0 = G.robots.length, m0 = G.money, p0 = G.power;
+  ok(G.makeClone() === true, 'クローン作成');
+  ok(G.robots.length === n0 + 1 && G.robots[n0].variant === 'clone' && G.robots[n0].active, 'すぐにロボが増える');
+  ok(G.ap === ap0 - 1 + C.apClone && G.apMax === apMax0 + C.apClone, '今日の AP がすぐ増える (' + ap0 + '→' + G.ap + ')');
+  ok(G.money === m0 - C.clone.cost && G.power === p0 - C.clone.power, 'お金と電力はかかる');
+  ok(!G.checkClone(), '続けてもう1体作れる(お金と電力があれば): ' + G.checkClone());
+  for (let i = 0; i < 200; i++) frame();
+  ok(G.clonerFsm.state === 'on', '複製機の演出が終わる: ' + G.clonerFsm.state);
+  G.startNight(); G.skipNight(); G.setSpeed(16); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame(); for (let i = 0; i < 3; i++) frame();
+  ok(G.day === 2 && G.robots.length === n0 + 1, '翌朝にさらに増えたりしない (robots ' + G.robots.length + ')');
+}
+
+// ---- 柵: 歩く敵は通れない・回り道・かじって壊す・カラスは飛びこえる ----
+{
+  // 道(列 14, 行 3〜10 と 行 3)の内側、(10,6) の作物
+  const setup = (seed, fences) => {
+    G.newRun(seed); G.phase = 'day'; G.money = 999; G.ap = 99;
+    for (const [x, y] of fences) ok(A('build', x, y, 'fence'), '柵を建てる ' + x + ',' + y + ' ' + G.toastMsg);
+    const t = G.tile(10, 6); t.soil = 1; t.c = { crop: 'corn', x: 10, y: 6, fsm: new SF.Fsm('crop', 'corn'), days: 2, soilAtPlant: 1, thirsty: false, dry: false }; G.syncCrop(t.c);
+    for (const r of G.robots) r.jobs = [];
+    for (const b of G.buildings()) b.pending = false;
+  };
+  const ring = [[9, 5], [10, 5], [11, 5], [9, 6], [11, 6], [9, 7], [10, 7], [11, 7]];
+  // 1) つながり・メニュー
+  setup(31, ring);
+  ok(G.count('fence') === 8 && G.tile(9, 5).b.hp === C.buildings.fence.hp, '柵 8 個・耐久 ' + C.buildings.fence.hp);
+  ok(!G.check('build', 3, 7, 'fence') === false && /通り道/.test(G.check('build', 3, 7, 'fence')), '道の上には置けない');
+  ok(MN.subEntries('build', 12, 12, {}).some((s) => s.type === 'fence'), '建設メニューに柵');
+  const fm = MN.entriesFor(9, 5); ok(fm.entries.some((e) => e.id === 'repair' && e.err) && fm.entries.some((e) => e.id === 'demolish' && !e.err), '柵のメニュー: 修理(傷んでいないので不可)・撤去 ' + ids(9, 5));
+  // 2) 回り道の計算
+  ok(!G.lineClear(10.5, 3.5, 10.5, 6.5) && G.lineClear(2.5, 5.5, 7.5, 5.5), 'まっすぐな道に柵があるか');
+  const r1 = G.findRoute(10, 3, 10, 6); ok(r1 && r1.some(([x, y]) => G.fenceAt(x, y)), '囲まれていると柵をかじって通る道 ' + JSON.stringify(r1));
+  G.tile(10, 7).b = null; G.updateWires(); // 下を開ける → 回り道
+  const r2 = G.findRoute(10, 3, 10, 6); ok(r2 && !r2.some(([x, y]) => G.fenceAt(x, y)) && r2.length > 3, '開いている所があれば回り道 ' + JSON.stringify(r2));
+  // 3) 夜: 囲まれた作物 → バッタが柵をかじって壊す。柵のマスに入らない
+  const night = (queue, maxSteps) => {
+    G.startNight(); G.diceWait = false; G.spawnQueue = queue.slice(); G.spawnT = 0;
+    let chewed = 0, inside = 0, steps = 0;
+    for (; steps < (maxSteps || 60 * 120) && G.phase === 'night'; steps++) {
+      G.step(C.simStep);
+      for (const e of G.enemies) if (e.hp > 0 && !e.d.fly) { if (e.mode === 'chew') chewed++; if (G.fenceAt(Math.floor(e.x), Math.floor(e.y))) inside++; }
+    }
+    return { chewed, inside, steps };
+  };
+  setup(32, ring);
+  const k0 = G.fencesBroken || 0;
+  const n1 = night(['bug']);
+  const hurt = ring.map(([x, y]) => G.tile(x, y).b).filter((b) => !b || b.hp < b.maxHp).length;
+  ok(n1.chewed > 0 && (G.fencesBroken || 0) > k0, '囲まれた作物: バッタが柵をかじって壊した (chew ' + n1.chewed + ' 壊れた ' + ((G.fencesBroken || 0) - k0) + ')');
+  ok(n1.inside === 0, '歩く敵は柵のマスに入らない (' + n1.inside + ')');
+  ok(hurt >= 1 && G.count('fence') === 7, 'こわれた柵はなくなる(残り ' + G.count('fence') + ')');
+  ok(G.phase === 'day', '夜が終わる (' + n1.steps + ' steps)');
+  // こわれた所から入って作物を食べた
+  ok(!G.tile(10, 6).c || G.tile(10, 6).c.fsm.state === 'eaten', '柵がこわれたら作物まで来る');
+  // 4) 開いている囲い(下が開いている)→ 回り道して柵はかじらない
+  setup(33, ring.filter(([x, y]) => !(x === 10 && y === 7)));
+  const n2 = night(['bug']);
+  ok(n2.chewed === 0 && n2.inside === 0 && G.buildings().filter((b) => b.type === 'fence').every((b) => b.hp === b.maxHp), '回り道できるなら柵はかじらない');
+  ok(!G.tile(10, 6).c, '回り道して作物を食べた');
+  // 5) カラスは柵を飛びこえる
+  setup(34, ring);
+  G.tile(10, 6).c.claimedBy = null;
+  const n3 = night(['crow']);
+  ok(n3.chewed === 0 && G.buildings().filter((b) => b.type === 'fence').every((b) => b.hp === b.maxHp) && !G.tile(10, 6).c, 'カラスは柵を飛びこえて作物を食べる');
+  // 6) 修理・撤去(昼)
+  const f = G.tile(9, 5).b; f.hp = 7;
+  const m0 = G.money, ap0 = G.ap;
+  ok(!G.check('repair', 9, 5) && A('repair', 9, 5) && f.hp === f.maxHp && G.money === m0 - C.buildings.fence.repairCost && G.ap === ap0, '修理: 耐久が戻る・お金だけ(AP なし)');
+  ok(A('demolish', 9, 5) && !G.tile(9, 5).b, '撤去');
+  // 7) かじる速さ: ビートルはバッタより強くかじる
+  ok(C.enemies.beetle.fenceDmg > C.enemies.bug.fenceDmg, 'ビートルはバッタより強くかじる');
+  // 8) 決定性: 同じシード・同じ柵なら同じ結果
+  const runOnce = () => { setup(35, ring); night(['bug', 'bug', 'bug']); return JSON.stringify(G.buildings().filter((b) => b.type === 'fence').map((b) => [b.x, b.y, b.hp])) + '|' + !!G.tile(10, 6).c; };
+  ok(runOnce() === runOnce(), '柵の夜は同じシードで同じ結果');
+  console.log('fence ok: broken', G.fencesBroken);
+}
+if (SF.errors.length) process.exitCode = 1;

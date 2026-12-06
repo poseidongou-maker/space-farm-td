@@ -46,6 +46,7 @@ _pr = props_sprites()
 add('pole', '電柱', (16, 16), _pr['pole'])
 add('generator', '燃料発電機', (16, 16), _pr['generator'])
 add('pipe', '水道管', (16, 16), _pr['pipe'])
+add('fence', '柵(オートタイル: m<となりN1+E2+S4+W8>s<こわれ具合0〜2>)', (16, 16), fence_sprites())
 add('icons', 'UIアイコン', (8, 8), icon_sprite())
 
 J = lambda v: json.dumps(v, ensure_ascii=False)

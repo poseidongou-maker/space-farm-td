@@ -35,6 +35,7 @@ SF.CFG = {
   // ---- AP と電力 ----
   apFirst: 6,                 // ロボ1体目のAP
   apClone: 4,                 // クローン1体ごとのAP
+  freeAp: ['harvest', 'repair'], // AP を使わない行動(収穫は遠い畑でも 0AP。柵の修理はお金だけ)
   robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
   housePowerCap: 10,          // 母屋だけで貯められる電力
   wireRange: 4,               // 電源・電柱から電線が届くマス数
@@ -65,6 +66,9 @@ SF.CFG = {
     generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },
     pole:      { name: '電柱',           kind: 'pole',     cost: 15,  note: '電線を4マス延ばす' },
     pipe:      { name: 'パイプ',         kind: 'pipe',     cost: 10,  note: '水やりの届く範囲を4マス延ばす' },
+    // 柵: 歩く敵(バッタなど)が通れない壁。敵はよけて回り道するか、かじって壊す(hp が 0 で壊れて通れるようになる)。カラスは飛びこえる。
+    //   となりの柵とつながって描く(オートタイル)。昼に【修理】で hp が全回復(repairCost C、AP なし)
+    fence:     { name: '柵',             kind: 'fence',    cost: 10,  hp: 30, repairCost: 4, note: '歩く敵が通れない壁。かじられると壊れる(耐久30)。カラスは飛びこえる' },
     // ---- ワナ(TRAP_STATS.md)。proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
     //   antiAir = 飛ぶ敵(カラス)へのダメージ倍率(0 なら空に当たらない)、pierce = 無視できる装甲の量(貫通)
     sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, antiAir: 1.5, pierce: 0, proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスに強い(対空×1.5)' },
@@ -116,13 +120,13 @@ SF.CFG = {
     slowMoScale: 0.3,         //   その間の時間の速さ
     rewardDelay: 2.4,         // シーズンクリアのバナーを見せてから報酬を出すまでの秒数
   },
-  buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
+  buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor', 'fence'],
 
   // ---- 資源の売り買い ----
   fertPrice: 15,              // 肥料の値段(市場で購入)
   fertPerKills: 5,            // 敵をこの数倒すごとに肥し1
   refine: { valuePerFuel: 10, maxItems: 5 }, // 売値10Cぶんで燃料1、1回で最大5個
-  clone: { cost: 100, power: 10 },           // クローン作成(翌朝から働く)
+  clone: { cost: 100, power: 10 },           // クローン作成(その場で完成。今日から働き、AP+apClone がすぐ増える)
   rocket: {
     capacity: 20, fuel: 3,    // 積める野菜の数 / 打ち上げ燃料
     markets: [
@@ -133,15 +137,19 @@ SF.CFG = {
 
   // ---- 敵 ----
   enemies: {
-    bug:    { name: 'スペースバッタ', hp: 20,  armor: 0, speed: 1.0, target: 'crop',  reward: 3,   dmg: 1 },
-    beetle: { name: '甲殻ビートル',   hp: 80,  armor: 3, speed: 0.5, target: 'house', reward: 10,  dmg: 3 },
+    // fenceDmg = 柵を1回かじった時のダメージ(fenceChewTime 秒ごと)。飛ぶ敵は柵を飛びこえる
+    bug:    { name: 'スペースバッタ', hp: 20,  armor: 0, speed: 1.0, target: 'crop',  reward: 3,   dmg: 1, fenceDmg: 3 },
+    beetle: { name: '甲殻ビートル',   hp: 80,  armor: 3, speed: 0.5, target: 'house', reward: 10,  dmg: 3, fenceDmg: 10 },
     crow:   { name: 'メテオカラス',   hp: 15,  armor: 0, speed: 1.5, target: 'crop',  reward: 4,   dmg: 1, fly: true },
-    queen:  { name: '女王イナゴ',     hp: 420, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true },
+    queen:  { name: '女王イナゴ',     hp: 420, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true, fenceDmg: 30 },
   },
+  // ---- 柵と回り道 ----
+  fenceChewTime: 0.6,         // 柵を1回かじるのにかかる秒数
+  fenceDetour: 7,             // 回り道の計算: 柵のマスは「この数 + 残りHP/10」マスぶん遠いとみなす(回り道が長すぎるなら、かじって通る)
   armorMinRatio: 0.5,         // 装甲があっても最低この割合のダメージは通る(仮)
   hpPerDay: 0.12,             // 敵HP倍率 = (1 + 0.12×(日−1)) × (1 + hpLate×n + hpLate2×n²)
   hpLate: 0.25,               //   n = 1シーズン目のボスの日(7日目)から何日たったか。1シーズン目は n=0 でやさしく、
-  hpLate2: 0.015,             //   2シーズン目から だんだん手ごわく(後ろのかっこ: 14日目 ×3.5、21日目 ×7.4。全体では ×8.9 / ×25)
+  hpLate2: 0.025,             //   2シーズン目から だんだん手ごわく(後ろのかっこ: 14日目 ×4.0、21日目 ×9.4。全体では ×10.2 / ×32)。収穫 AP 0・クローン即完成・柵で楽になった分 0.015→0.025
   bossEvery: 7,               // 7日ごとにボス
   spawnInterval: 1.4,         // 出現間隔(秒)
   eatTime: 1.5,               // 作物を食べるのにかかる秒数

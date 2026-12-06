@@ -34,12 +34,13 @@ SF.data.states = {
     }
   },
   "enemy": {
-    "label": "敵", "variants": ["bug", "beetle", "crow", "queen"], "initial": "walk",
+    "label": "敵", "variants": ["bug", "beetle", "crow", "queen", "chicken", "cow"], "initial": "walk",
     "states": {
-      "walk": { "anim": "*.walk", "note": "移動", "on": { "reach": "eat", "hurt": "hit", "kill": "die", "dazzle": "flip" } },
+      "walk": { "anim": "*.walk", "note": "移動", "on": { "reach": "eat", "hurt": "hit", "kill": "die", "dazzle": "flip", "stick": "stuck" } },
       "eat":  { "anim": "*.eat",  "note": "作物を食べる・母屋を攻撃", "on": { "full": "walk", "hurt": "hit", "kill": "die", "dazzle": "flip" } },
       "hit":  { "anim": "*.hit",  "note": "被弾", "on": { "done": "walk", "kill": "die", "dazzle": "flip" }, "auto": "done" },
       "flip": { "anim": "beetle.flip", "note": "ひっくり返ってジタバタ(甲殻ビートルだけ。かかし灯台の光で目がくらむ。装甲0・ダメージ×1.5)", "on": { "recover": "walk", "kill": "die" } },
+      "stuck": { "anim": "*.stuck", "note": "トリモチにからまってジタバタ(動けない。被弾しても止まったまま)", "on": { "unstick": "walk", "kill": "die" } },
       "die":  { "anim": "*.die",  "note": "倒れる", "on": { "done": "dead" }, "auto": "done" },
       "dead": { "anim": null, "note": "消える(肥しになる)", "on": {} }
     }
@@ -50,6 +51,25 @@ SF.data.states = {
       "off":   { "anim": "*.off",   "note": "電気が来ていない", "on": { "power": "armed" } },
       "armed": { "anim": "*.armed", "note": "待機中", "on": { "fire": "fire", "nopower": "off" } },
       "fire":  { "anim": "*.fire",  "note": "攻撃(1回)", "on": { "done": "armed", "nopower": "off" }, "auto": "done" }
+    }
+  },
+  "floor": {
+    "label": "床のワナ(道の上のパネル。1マス矢印は向きごとにバリアント)", "variants": ["arrow_n", "arrow_e", "arrow_s", "arrow_w", "uturn", "mochi"], "initial": "armed",
+    "states": {
+      "armed": { "anim": "*.idle", "note": "待機(敵がのるのを待つ)", "on": { "fire": "fire", "spend": "spent" } },
+      "fire":  { "anim": "*.fire", "note": "発動: ボヨーン!(矢印)・ぺたっ!(トリモチ)", "on": { "done": "armed", "spend": "spent" }, "auto": "done" },
+      "spent": { "anim": "mochi.spent", "note": "使い切った(トリモチ。朝に自動で張り直す)", "on": { "reset": "armed" } }
+    }
+  },
+  "livestock": {
+    "label": "家畜(芝生の上。毎朝 卵・牛乳)", "variants": ["chicken", "cow"], "initial": "idle",
+    "states": {
+      "idle":   { "anim": "*.idle",   "note": "のんびり", "on": { "graze": "graze", "stroll": "stroll", "sleep": "sleep", "happy": "happy", "lay": "lay" } },
+      "graze":  { "anim": "*.graze",  "note": "草をはむ・ついばむ", "on": { "done": "idle", "sleep": "sleep", "happy": "happy", "lay": "lay" } },
+      "stroll": { "anim": "*.stroll", "note": "芝生の上を少し歩く", "on": { "arrive": "idle", "sleep": "sleep", "happy": "happy", "lay": "lay" } },
+      "sleep":  { "anim": "*.sleep",  "note": "夜は眠る", "on": { "wake": "idle" } },
+      "happy":  { "anim": "*.happy",  "note": "はねて喜ぶ(1回。家畜になった・放した)", "on": { "done": "idle" }, "auto": "done" },
+      "lay":    { "anim": "*.lay",    "note": "朝: 卵をうむ・牛乳(1回)", "on": { "done": "idle" }, "auto": "done" }
     }
   },
   "rocket": {

@@ -61,6 +61,7 @@
     if (B.money) { const m = B.money + (B.moneyPerDay || 0) * G.day; G.money += m; g.push('お金 +' + m + 'C'); }
     if (B.ap) { G.bonusAp = (G.bonusAp || 0) + B.ap; g.push('明日の AP +' + B.ap); }
     if (B.fert) { G.fert += B.fert; g.push('肥料 +' + B.fert); }
+    if (B.tame) { G.tameMult = Math.max(G.tameMult || 1, B.tame); g.push('今夜の家畜化チャンス ×' + B.tame); } // 宇宙ニワトリ・ウシ(src/game-critters.js)
     if (B.water) { const w0 = G.water; G.water = Math.min(C.waterCap, G.water + B.water); g.push('浄水 +' + (G.water - w0)); }
     if (r.seeds) for (const [k, n] of r.seeds) { G.seeds[k] += n; g.push(C.crops[k].name + 'のタネ +' + n); }
     if (B.upgrade) {

@@ -20,6 +20,7 @@
     seed: ['種', '#9ce070'], hp: ['♥', '#ff6a7a'], attack: ['攻', '#ff8a6a'], rate: ['速', '#ffd27a'], range: ['射', '#80f0ff'], area: ['範', '#ffb060'],
     slow: ['遅', '#b0a0ff'], eco: ['省', '#90f0a0'], air: ['空', '#a0d0ff'], pierce: ['貫', '#ffa0d0'], fire: ['発', '#ffb080'], dmgdone: ['与', '#ff9a6a'], till: ['耕', '#c08a5a'], plant: ['種', '#9ce070'], harvest: ['収', '#ffd060'],
     build: ['建', '#a0b0ff'], repair: ['修', '#ffd27a'], fence: ['柵', '#c89a6a'], rocket: ['船', '#e0e0f0'], refine: ['精', '#d09060'], clone: ['複', '#e0a0ff'], demolish: ['撤', '#ff7a7a'], upgrade: ['強', '#ffe060'],
+    egg: ['卵', '#fff4e0'], milk: ['乳', '#e8f4ff'], chicken: ['鶏', '#ffffff'], cow: ['牛', '#e0e0ff'], arrow: ['→', '#ffd860'], uturn: ['U', '#ff9a4a'], mochi: ['餅', '#fff0f0'],
     info: ['i', '#80f0ff'], target: ['狙', '#ff9ac0'], night: ['夜', '#8090ff'], kill: ['撃', '#ff8a8a'], storage: ['倉', '#d0b080'], wait: ['待', '#a0a0c0'],
   };
   M.icon = function (name, cls) {
@@ -29,7 +30,7 @@
     return `<i class="ic fb ${cls || ''}" style="--c:${fb[1]}">${fb[0]}</i>`;
   };
   // 建物・作物のスプライト(16x16)を小さな画像に
-  const BUILD_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', cloner: 'cloner.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', fence: 'fence.m10s0', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', house: 'house.on', rocket: 'rocket.idle' };
+  const BUILD_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', cloner: 'cloner.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', fence: 'fence.m10s0', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', house: 'house.on', rocket: 'rocket.idle', arrow: 'arrow_w.idle', uturn: 'uturn.idle', mochi: 'mochi.idle' };
   const FBCOL = { solar: '#3060c0', battery: '#50d080', filter: '#60c0e0', refinery: '#a07050', generator: '#806040', pole: '#a0a0a0', pipe: '#5a8ab8', fence: '#a87a4a', sprinkler: '#4aa0ff', scarecrow: '#ffb040', tractor: '#d04a3a', turnip: '#efe6ff', corn: '#f0d040', tomato: '#ff5060', melon: '#80ffd0', house: '#d08860', rocket: '#e0e0f0', cloner: '#c070e0' };
   M.sprite = function (key, cls) {
     const ref = BUILD_REF[key] || (C.crops[key] ? key + '.grown' : key);
@@ -142,16 +143,18 @@
   }
   const soilMatch = (soil, crop) => soil >= C.crops[crop].soil;
   function cropInfo(c) {
-    const cd = C.crops[c.crop], left = cd.days - c.days, rows = [];
+    const cd = C.crops[c.crop], need = G.cropDays ? G.cropDays(c) : cd.days, left = need - c.days, rows = [];
     const st = c.fsm.state;
     if (st === 'ripe') rows.push({ ic: 'harvest', t: '完熟!収穫でタネ+' + ((C.harvestSeeds || 0) + cd.ripeSeeds), cls: 'good' });
     else if (st === 'grown') rows.push({ ic: 'harvest', t: '収穫できる(あと1日で完熟)', cls: 'good' });
-    else rows.push({ ic: 'wait', t: `あと${left}日で収穫(${c.days}/${cd.days}日)` });
+    else rows.push({ ic: 'wait', t: `あと${left}日で収穫(${c.days}/${need}日)` });
     if (c.dry || !G.watered(c.x, c.y)) rows.push({ ic: 'water', t: '水が届かない → 育たない', cls: 'bad' });
     else if (c.thirsty) rows.push({ ic: 'water', t: '浄水不足で育たなかった', cls: 'bad' });
     else rows.push({ ic: 'water', t: '水やりOK' });
-    rows.push(c.soilAtPlant >= cd.soil ? { ic: 'fertilizer', t: '土が合う(' + C.soilNames[c.soilAtPlant] + ')' } : { ic: 'fertilizer', t: `土が合わない → 売値70%(好み: ${C.soilNames[cd.soil]})`, cls: 'bad' });
-    rows.push({ ic: 'money', t: `売値 ${G.price({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : C.poorSoilMult })}C` });
+    const BR = SF.breed, poor = BR ? BR.poorMult(c.tr) : C.poorSoilMult;
+    rows.push(c.soilAtPlant >= cd.soil ? { ic: 'fertilizer', t: '土が合う(' + C.soilNames[c.soilAtPlant] + ')' } : { ic: 'fertilizer', t: `土が合わない → 売値${Math.round(poor * 100)}%(好み: ${C.soilNames[cd.soil]})`, cls: 'bad' });
+    rows.push({ ic: 'money', t: `売値 ${G.price({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : poor, tr: c.tr })}C` });
+    if (BR && c.tr && BR.adjs(c.tr).length) rows.push({ ic: 'seed', t: '品種: ' + BR.summary(c.tr) + '(' + BR.lines(BR.mods(c.tr)).map((l) => l.t).join('・') + ')', cls: 'good' });
     return rows;
   }
   // 道ばたの肥えた土: あと何体で土が良くなるか
@@ -191,7 +194,15 @@
       out.entries.push(E({ id: 'clone', label: 'クローン作成', icon: 'clone', key: 'C', cost: { ap: 1, money: C.clone.cost }, note: '電力' + C.clone.power + '・すぐに今日からAP+' + C.apClone, err: G.checkClone(), run: () => G.makeClone() }));
       return out;
     }
-    if (t.type === 'path') { out.title = '敵の通り道'; out.rows.push({ ic: 'info', t: 'ここには何も置けないメモ。夜は敵がここを通る。' }); out.rows.push({ ic: 'slow', t: `今夜のバッタのにおい範囲: ${G.smellRadius()}マス`, cls: 'bad' }); return out; }
+    if (t.type === 'path') {
+      if (t.b && G.isFloor && G.isFloor(t.b)) { rangeRows(x, y, out); return floorEntries(t.b, x, y, out); }
+      out.title = '敵の通り道';
+      out.rows.push({ ic: 'info', t: '置けるのは床のワナ(矢印・トリモチ)だけメモ。夜は敵がここを通る。' });
+      const rd = G.roadAt && G.roadAt(x, y); if (rd) out.rows.push({ ic: 'arrow', t: '敵はここを ' + G.DIR_ARROWS[rd.dir] + ' へ進む' });
+      out.rows.push({ ic: 'slow', t: `今夜のバッタのにおい範囲: ${G.smellRadius()}マス`, cls: 'bad' });
+      if (G.isFloor) out.entries.push(E({ id: 'build', label: '建設(床のワナ)', icon: 'build', key: 'B', sub: 'build', cost: { ap: G.apCost(x, y) }, err: day ? null : '今は昼じゃないメモ。夜は作業できないメモ。' }));
+      return out;
+    }
     if (t.type === 'water') { out.title = '池'; out.rows.push({ ic: 'water', t: 'きれいな池。ここには何も置けないメモ。' }); return out; }
     rangeRows(x, y, out);
     if (t.b) {
@@ -227,17 +238,20 @@
     }
     if (t.c) {
       const c = t.c, cd = C.crops[c.crop], st = c.fsm.state;
-      out.title = cd.name; out.sprite = c.crop;
+      out.title = G.cropName ? G.cropName(c) : cd.name; out.sprite = c.crop;
       out.rows = cropInfo(c).concat(out.rows);
       const fr = fertileRow(t); if (fr) out.rows.push(fr);
       if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: 'タネ+' + ((C.harvestSeeds || 0) + (st === 'ripe' ? cd.ripeSeeds : 0)) }));
       if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネがさらに+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
       if (st === 'seed' || st === 'sprout' || st === 'grown') out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: c.soilAtPlant < cd.soil ? '土を良くして品質アップ' : '土を1段階良くする' }));
+      if (SF.breed) { const bp = SF.breed.points(c.crop); out.entries.push(E({ id: 'breed', label: '品種改良', icon: 'seed', key: 'K', cost: { ap: 0, free: true }, note: cd.name + 'の熟練度 ' + SF.breed.st(c.crop).xp + (bp > 0 ? '・ポイント' + bp + 'あり!' : ''), run: () => SF.breed.open(c.crop) })); }
       homeEntries(x, y, out);
       return out;
     }
+    if (t.a) return animalEntries(t.a, x, y, out);
     // 空き地
     out.title = C.soilNames[t.soil]; out.tile = C.soilTiles[t.soil];
+    if (G.isPasture && G.isPasture(x, y)) pastureEntries(x, y, out);
     out.rows.unshift({ ic: 'water', t: G.watered(x, y) ? '水やりが届く' : '水やりが届かない(植えても育たない)', cls: G.watered(x, y) ? 'good' : 'warn' });
     if (inSmell(x, y)) out.rows.push({ ic: 'slow', t: 'バッタのにおい範囲(今夜' + G.smellRadius() + 'マス)', cls: 'warn' });
     const fr = fertileRow(t); if (fr) out.rows.push(fr);
@@ -251,6 +265,52 @@
     homeEntries(x, y, out);
     return out;
   };
+  // ---- 床のワナ(道の上のパネル)・芝生・家畜(src/game-critters.js) ----
+  // 床のワナの性能(建設メニュー・カード)
+  M.floorStatsHtml = function (type, b) {
+    const d = C.buildings[type], row = (ic, name, v, cls) => `<div class="st">${M.icon(ic)}<span>${name}</span><b class="${cls || ''}">${v}</b></div>`;
+    let h = row(type, '効果', d.effect === 'push' ? '1マス押し戻す' : d.effect === 'uturn' ? '回れ右→前の角へ' : d.time + '秒ジタバタ', 'ok');
+    h += d.effect === 'stick' ? row('slow', '回数', '一晩' + d.charges + '回') : row('slow', '回数', '同じ敵に一晩1回');
+    h += row('air', '対空', '× 効かない', 'ng');
+    h += row('hp', 'ボス', d.effect === 'stick' ? '女王は' + Math.round(d.time * d.bossMult * 10) / 10 + '秒だけ' : '女王は動かない', d.effect === 'stick' ? '' : 'ng');
+    h += row('power', '夜の電力', '0(バネ)', 'ok');
+    h += row('money', '価格', d.cost + 'C' + (b ? `<small>(発動 ${b.uses || 0}回)</small>` : ''));
+    return h;
+  };
+  function floorEntries(b, x, y, out) {
+    const d = C.buildings[b.type], day = G.phase === 'day';
+    out.title = d.name; out.sprite = b.type === 'arrow' ? G.floorVariant(b) + '.idle' : b.type;
+    if (b.type === 'arrow') {
+      const nt = G.tile(x + [0, 1, 0, -1][b.dir], y + [-1, 0, 1, 0][b.dir]), rd = G.roadAt(x, y);
+      out.title += ' ' + G.DIR_ARROWS[b.dir];
+      if (!nt || nt.type !== 'path') out.rows.unshift({ ic: 'arrow', t: '向き ' + G.DIR_ARROWS[b.dir] + ': その先は道じゃないので効かない!', cls: 'bad' });
+      else if (rd && rd.dir === b.dir) out.rows.unshift({ ic: 'arrow', t: '向き ' + G.DIR_ARROWS[b.dir] + ': 敵を母屋の方へ押してしまう!', cls: 'bad' });
+      else out.rows.unshift({ ic: 'arrow', t: '向き ' + G.DIR_ARROWS[b.dir] + ': のった敵を1マス押し戻す', cls: 'good' });
+    } else if (b.type === 'uturn') out.rows.unshift({ ic: 'uturn', t: 'のった敵は回れ右して、前の曲がり角まで戻る', cls: 'good' });
+    else out.rows.unshift({ ic: 'mochi', t: `今夜あと ${b.charges}/${d.charges} 回くっつく(朝に張り直す)` + (b.charges ? '' : '・使い切った'), cls: b.charges ? 'good' : 'bad' });
+    out.rows.push({ ic: 'info', t: d.effect === 'stick' ? 'のった敵が' + d.time + '秒ジタバタ。カラスには効かない' : '動かすワナは同じ敵に一晩1回。女王・カラスには効かない' });
+    out.rows.push({ ic: 'kill', t: `発動 ${b.uses || 0}回` });
+    out.radar = { floor: b.type };
+    if (b.type === 'arrow') out.entries.push(E({ id: 'dir', label: '向きを変える', icon: 'arrow', key: 'D', sub: 'dir', b, cost: { ap: 0, free: true }, note: '今は ' + G.DIR_ARROWS[b.dir] + '(AP なし)', err: day ? null : '昼だけ変えられるメモ。' }));
+    out.entries.push(actE('demolish', x, y, null, '撤去', 'demolish', 'X'));
+    return out;
+  }
+  function pastureEntries(x, y, out) {
+    const L = C.livestock, n = Object.keys(L.kinds).reduce((a, k) => a + (G.barn[k] || 0), 0);
+    out.title = '緑の芝生'; out.rows.push({ ic: 'chicken', t: '家畜を放せる芝生(毎朝 卵・牛乳)。耕すと芝生は消える', cls: 'good' });
+    out.entries.push(E({ id: 'pasture', label: '家畜を放す', icon: 'chicken', key: 'A', sub: 'pasture', cost: { ap: G.apCost(x, y) }, note: '小屋: ' + Object.keys(L.kinds).map((k) => L.kinds[k].name + (G.barn[k] || 0)).join('・'),
+      err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : n ? null : 'まだ家畜がいないメモ。夜に宇宙ニワトリ・宇宙ウシを倒すと、運がよければ家畜になるメモ。' }));
+  }
+  function animalEntries(a, x, y, out) {
+    const L = C.livestock, k = L.kinds[a.kind], gd = L.goods[k.good];
+    out.title = k.name + '(家畜)'; out.sprite = a.kind + '.idle';
+    out.rows.push({ ic: k.good, t: `毎朝 ${gd.name}を1つ(ロケットで ${G.goodsPrice(k.good)}C)`, cls: 'good' });
+    out.rows.push({ ic: 'storage', t: '今ある: ' + (G.goodsText() || 'なし') });
+    if (a.fsm.state === 'sleep') out.rows.push({ ic: 'night', t: 'すやすや眠っている' });
+    out.entries.push(E({ id: 'stable', label: '小屋にもどす', icon: a.kind, key: 'S', cost: { ap: 0, free: true }, note: 'べつの芝生へ移す時に(AP なし)', err: G.checkStable(x, y), run: () => G.stableAnimal(x, y) }));
+    homeEntries(x, y, out);
+    return out;
+  }
   // ---- ロボの作業範囲 ----
   // そのマスはどのロボの範囲か(情報カード・メニューの行)
   function rangeRows(x, y, out) {
@@ -275,9 +335,15 @@
   M.subEntries = function (kind, x, y, parent) {
     if (kind === 'plant') return Object.keys(C.crops).map((k, i) => {
       const c = C.crops[k], ok = soilMatch(G.tile(x, y).soil, k);
-      return actE('plant', x, y, k, c.name, 'seed', String(i + 1), { sprite: k, count: G.seeds[k], note: `${c.days}日・${c.price}C・${C.soilNames[c.soil]}${ok ? '' : '(土が合わない)'}`, warn: !ok });
+      const BR = SF.breed;
+      return actE('plant', x, y, k, BR ? BR.name(k) : c.name, 'seed', String(i + 1), { sprite: k, count: G.seeds[k], note: `${BR ? BR.days(k) : c.days}日・${BR ? BR.basePrice(k) : c.price}C・${C.soilNames[c.soil]}${ok ? '' : '(土が合わない)'}`, warn: !ok });
     });
-    if (kind === 'build') return C.buildMenu.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : i === 9 ? '0' : '-', { sprite: k, type: k }));
+    if (kind === 'build') { // 道の上は床のワナだけ
+      const onPath = G.tile(x, y) && G.tile(x, y).type === 'path', list = onPath ? C.buildMenu.filter((k) => C.buildings[k].kind === 'floor') : C.buildMenu;
+      return list.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : i === 9 ? '0' : '-', { sprite: k, type: k }));
+    }
+    if (kind === 'dir') return [0, 1, 2, 3].map((i) => { const nt = G.tile(x + [0, 1, 0, -1][i], y + [-1, 0, 1, 0][i]), rd = G.roadAt(x, y); return E({ id: 'dir-' + i, label: G.DIR_ARROWS[i] + ' ' + G.DIR_NAMES[i] + 'へ押す', icon: 'arrow', key: String(i + 1), checked: parent.b.dir === i, cost: { ap: 0, free: true }, note: !nt || nt.type !== 'path' ? 'その先は道じゃない(効かない)' : rd && rd.dir === i ? '母屋の方へ押してしまう' : rd && (rd.dir + 2) % 4 === i ? 'おすすめ: 来た道へ押し戻す' : '道のとなりへ', warn: !nt || nt.type !== 'path' || (rd && rd.dir === i), err: parent.b.dir === i ? null : G.checkTurn(x, y, i), run: () => { if (parent.b.dir !== i) G.turnFloor(x, y, i); } }); });
+    if (kind === 'pasture') return Object.keys(C.livestock.kinds).map((k, i) => { const L = C.livestock, gd = L.goods[L.kinds[k].good]; return E({ id: 'rel-' + k, label: L.kinds[k].name, sprite: k + '.idle', key: String(i + 1), count: G.barn[k] || 0, cost: { ap: G.apCost(x, y) }, note: '毎朝 ' + gd.name + '(' + gd.price + 'C)', err: G.checkRelease(x, y, k), run: () => G.releaseAnimal(x, y, k) }); });
     if (kind === 'home') return G.robots.map((r, i) => actE('home', x, y, i, G.robotName(r), 'clone', String(i + 1), { note: r.home ? `今の持ち場 (${r.home.x}, ${r.home.y})` + (r.active ? '' : '・充電中') : '', robot: i }));
     if (kind === 'prio') return C.priorities.map(([p, name], i) => E({ id: 'prio-' + p, label: name, icon: 'target', key: String(i + 1), checked: parent.b.priority === p, note: { first: '母屋に一番近い敵', strong: 'HPが一番多い敵', near: 'ワナに一番近い敵' }[p], run: () => G.setPriority(parent.b, p) }));
     return [];
@@ -319,7 +385,8 @@
     const b = box(), d = cur.data;
     let h = `<div class="menu${fresh ? ' anim' : ''}"><div class="mh">${d.sprite ? M.sprite(d.sprite, 'big') : d.tile ? tileIcon(d.tile) : ''}<div class="mt"><b>${d.title}</b><span class="xy">(${d.x}, ${d.y})</span></div></div>`;
     if (d.rows.length) h += '<div class="rows">' + d.rows.map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('') + '</div>';
-    if (d.radar) { const rv = G.radar(G.trapStats(d.radar.type, d.radar.lv)), nv = d.radar.next ? G.radar(G.trapStats(d.radar.type, d.radar.next)) : null; h += `<div class="mrad"><div class="rk">${M.rankBadge(rv, nv)}</div>${M.radar(rv, nv, 124, { cls: 'small' })}</div>`; }
+    if (d.radar && d.radar.floor) h += `<div class="mrad">${M.radar(G.floorRadar(d.radar.floor), null, 124, { cls: 'small' })}</div>`;
+    else if (d.radar) { const rv = G.radar(G.trapStats(d.radar.type, d.radar.lv)), nv = d.radar.next ? G.radar(G.trapStats(d.radar.type, d.radar.next)) : null; h += `<div class="mrad"><div class="rk">${M.rankBadge(rv, nv)}</div>${M.radar(rv, nv, 124, { cls: 'small' })}</div>`; }
     if (d.entries.length) h += '<div class="items">' + d.entries.map((e, i) => entryHtml(e, i)).join('') + '</div>';
     else if (!d.rows.length) h += '<div class="empty">ここでできることはないメモ。</div>';
     h += '<div class="mf">↑↓ 選ぶ  Enter 決定  →← サブメニュー  Esc 閉じる</div></div>';
@@ -367,9 +434,10 @@
   function buildDetail(type) {
     if (!type) return '<div class="hintline">建物にマウスを乗せると性能が出るメモ</div>';
     const d = C.buildings[type], s = cur.subData.find((q) => q.type === type);
-    const rv = d.kind === 'trap' ? G.radar(G.trapStats(type, 1)) : null;
-    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b>${rv ? M.rankBadge(rv) : ''}<span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
+    const rv = d.kind === 'trap' ? G.radar(G.trapStats(type, 1)) : d.kind === 'floor' ? G.floorRadar(type) : null;
+    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b>${rv && d.kind === 'trap' ? M.rankBadge(rv) : ''}<span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
     if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(rv, null, 112, { cls: 'small' })}<div class="stats">${M.trapStatsHtml(type, 1)}</div></div>`;
+    if (d.kind === 'floor') h += `<div class="dt-row">${M.radar(rv, null, 112, { cls: 'small' })}<div class="stats">${M.floorStatsHtml(type)}</div></div>`;
     if (s && s.err) h += `<div class="why">${esc(s.err)}</div>`;
     return h;
   }
@@ -615,6 +683,7 @@
     const rv = d.kind === 'trap' ? G.radar(G.trapStats(type, 1)) : null, nv = rv ? G.radar(G.trapStats(type, 3)) : null;
     let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b>${rv ? `<span class="rkl">総合</span>${M.rankBadge(rv, nv)}` : ''}<span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
     if (d.kind === 'trap') { h += `<div class="dt-row"><div class="radw">${M.radar(rv, nv, 120)}</div><div class="stats">${M.trapStatsHtml(type, 1)}<div class="st lvnote"><span>点線 = Lv3まで強化した時</span></div></div></div>`; }
+    if (d.kind === 'floor') h += `<div class="dt-row"><div class="radw">${M.radar(G.floorRadar(type), null, 120)}</div><div class="stats">${M.floorStatsHtml(type)}<div class="st lvnote"><span>道の上に置く床のワナ</span></div></div></div>`;
     if (d.kind === 'trap' && !G.unlocked.includes(type)) h += '<div class="why">未解放: シーズン報酬で設計図がもらえるメモ</div>';
     p.innerHTML = h; p.className = 'in show-pv';
     const st = $('stage').getBoundingClientRect(), r = btn.getBoundingClientRect();

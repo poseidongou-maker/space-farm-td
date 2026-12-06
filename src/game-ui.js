@@ -145,6 +145,7 @@
   // 草: 荒れ地のうち、決まった模様(ゆるい波の重ね合わせ)で選んだかたまりと、池のまわり。耕すと消える
   const grassSpot = (x, y) => Math.sin(x * 0.83 + 1.7) * Math.cos(y * 0.97 - 0.6) + 0.55 * Math.sin((x - y) * 0.41 + 2.2) + 0.35 * Math.cos(x * 0.29 + y * 0.53);
   function isGrass(x, y) {
+    if (G.isGrass) return G.isGrass(x, y); // 家畜を放す芝生と同じ(src/game-critters.js)
     const t = G.tile(x, y); if (!t) return false;
     if (t.type === 'water') return true;
     if (t.type !== 'soil' || t.soil > 0) return false;
@@ -398,6 +399,9 @@
       ctx.strokeStyle = '#6aa8e0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y0 - 0.5); ctx.lineTo(x1, y0 - 0.5); ctx.lineTo(x1, y1); ctx.stroke();
     }
     overlays();
+    // 床のワナ(道の上のパネル)は地面と同じ高さ: 敵・建物より先に描く。置く前は向きつきの影を出す
+    for (const b of G.buildings()) if (G.isFloor && G.isFloor(b)) drawBuilding(b);
+    floorGhost();
     // 電線と「電気・水がどこへ流れるか」は盤面のいちばん上(drawFlowTop。建物・作物・ロボ・影より上、UI のパネルより下)
     // カーソル
     if (hover && G.phase === 'day' && tool) cursor(hover.x, hover.y, G.check(tool, hover.x, hover.y, toolArg) ? '#ff6060' : '#80ff80');
@@ -409,7 +413,8 @@
     shadeSetup();
     drawShadows();
     const items = [];
-    for (const b of G.buildings()) items.push([py(b.y + 0.5), () => drawBuilding(b)]);
+    for (const b of G.buildings()) if (!(G.isFloor && G.isFloor(b))) items.push([py(b.y + 0.5), () => drawBuilding(b)]);
+    for (const a of G.animals || []) items.push([py(a.ay), () => drawAnimal(a)]);
     for (const c of G.crops()) items.push([py(c.y + 0.5) - 0.5, () => drawCrop(c)]);
     items.push([py(C.house.y + 1.5), () => { drawFsm(G.houseFsm, px(C.house.x + 1), py(C.house.y + 1.5)); if (G.houseHitT > 0) { ctx.fillStyle = '#ff000060'; ctx.fillRect(C.house.x * T, C.TOP + C.house.y * T, 2 * T, 2 * T); } }]);
     items.push([py(C.cloner.y + 0.5), () => drawFsm(G.clonerFsm, px(C.cloner.x + 0.5), py(C.cloner.y + 0.5))]);
@@ -472,7 +477,7 @@
   }
   function drawShadows() {
     for (const b of G.buildings()) {
-      if (b.pending) continue;
+      if (b.pending || (G.isFloor && G.isFloor(b))) continue;
       const x = px(b.x + 0.5), y = py(b.y + 0.5), dp = FX.dropPose(b);
       if (dp) { blob(x + 1, y, Math.max(4, 12 + dp.dy / 4), Math.max(0.3, 1 + dp.dy / 60)); continue; }
       const ref = buildingRef(b);
@@ -494,6 +499,7 @@
       if (!castShadow(e.fsm.anim, e.fsm.t, x, y, e.flip) && e.hp > 0) blob(x + 1, y, e.kind === 'queen' ? 14 : 7);
     }
     for (const r of G.robots) { const x = px(r.x), y = py(r.y); blob(x, y, 8, 0.7); castShadow(r.fsm.anim, r.fsm.t, x, y, r.flip); }
+    for (const a of G.animals || []) { const x = px(a.ax), y = py(a.ay); blob(x + 1, y, a.kind === 'cow' ? 11 : 7, 0.8); }
     const gd = G.guide, gb = Math.sin(clock * 2);   // メモリは浮いているので、離れた丸い影
     blob(px(gd.x) + 4, py(gd.y) + 4, 7 - gb, 0.75);
   }
@@ -548,7 +554,9 @@
   }
   function drawCrop(c) {
     const x = px(c.x + 0.5), y = py(c.y + 0.5);
-    drawFsm(c.fsm, x, y);
+    const lk = SF.breed && c.tr ? SF.breed.look(c.tr) : null; // 品種改良: 大きさで拡大・縮小、味で色合い
+    if (lk) { ctx.save(); ctx.translate(x, y); ctx.scale(lk.s, lk.s); ctx.translate(-x, -y); if (lk.filter) ctx.filter = lk.filter; drawFsm(c.fsm, x, y); ctx.restore(); }
+    else drawFsm(c.fsm, x, y);
     if (c.dry && G.phase === 'day') { // 水が届かない
       ctx.fillStyle = '#ff6060'; ctx.fillRect(x + 3, y - 15, 3, 3); ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 4, y - 14, 1, 1);
     } else if (c.thirsty) { ctx.fillStyle = '#60b0ff'; ctx.fillRect(x + 4, y - 14, 2, 3); }
@@ -557,11 +565,31 @@
   function drawEnemy(e) {
     const big = e.kind === 'queen';
     const fly = e.d.fly ? Math.round(Math.sin(clock * 8 + e.x) * 1.5) : 0;
-    const x = px(e.x + e.kbx), y = py(e.y + e.kby) + fly;
-    drawFsm(e.fsm, x, y, e.flip);
+    const hop = Math.round((e.pushZ || 0) * 12); // 1マス矢印でボヨーン(はねて押し戻される)
+    const x = px(e.x + e.kbx), y = py(e.y + e.kby) + fly - hop;
+    if (hop) { ctx.save(); ctx.translate(x, y); ctx.rotate((e.flip ? 1 : -1) * e.pushZ * 0.6); ctx.translate(-x, -y); drawFsm(e.fsm, x, y, e.flip); ctx.restore(); }
+    else drawFsm(e.fsm, x, y, e.flip);
+    if (e.mode === 'uturn' && e.hp > 0) { // 回れ右して戻っている: 頭の上でくるくる回る矢印
+      const a = clock * 7, cx = x, cy = y - (big ? 34 : 19);
+      ctx.fillStyle = '#ff9a3a'; for (let i = 0; i < 5; i++) { const q = a + i * 0.9; ctx.fillRect(Math.round(cx + Math.cos(q) * 3), Math.round(cy + Math.sin(q) * 1.6), 1, 1); }
+      ctx.fillStyle = '#ffe080'; ctx.fillRect(Math.round(cx + Math.cos(a + 4.5) * 3), Math.round(cy + Math.sin(a + 4.5) * 1.6), 1, 1);
+    }
     if (e.flashT > 0 && e.fsm.anim && SF.getAnim(e.fsm.anim)) FX.drawFlash(ctx, e.fsm.anim, e.fsm.t, x, y, e.flip, Math.min(1, e.flashT / 0.08));
     if (e.slowT > 0 && e.hp > 0) { ctx.fillStyle = '#ffd070'; const a = clock * 6; ctx.fillRect(Math.round(x + Math.cos(a) * 5), Math.round(y - 4 + Math.sin(a) * 2), 1, 1); ctx.fillRect(Math.round(x - Math.cos(a) * 5), Math.round(y - 4 - Math.sin(a) * 2), 1, 1); }
     if (e.hp > 0 && e.hp < e.maxHp) { const w = big ? 24 : 12, bx = px(e.x) - w / 2, by = py(e.y) - (big ? 30 : 16); ctx.fillStyle = '#1a0808'; ctx.fillRect(bx - 1, by - 1, w + 2, 4); ctx.fillStyle = '#ff4444'; ctx.fillRect(bx, by, Math.ceil(w * e.hp / e.maxHp), 2); ctx.fillStyle = '#ffa0a0'; ctx.fillRect(bx, by, Math.ceil(w * e.hp / e.maxHp), 1); }
+  }
+  // 家畜(芝生の上でのんびり。src/game-critters.js)
+  function drawAnimal(a) { drawFsm(a.fsm, px(a.ax), py(a.ay), a.flip); }
+  // 床のワナを置く前の影(1マス矢印は自動で決まる向き = 敵の進む向きの反対)
+  function floorGhost() {
+    if (G.phase !== 'day' || !G.isFloor) return;
+    const type = tool === 'build' ? toolArg : preview && preview.build, at = tool === 'build' ? hover : preview && preview.build ? preview : null;
+    const d = type && C.buildings[type]; if (!d || d.kind !== 'floor' || !at) return;
+    const t = G.tile(at.x, at.y); if (!t || t.type !== 'path' || t.b) return;
+    const ref = type === 'arrow' ? 'arrow_' + 'nesw'[G.autoDir(at.x, at.y)] + '.idle' : type + '.idle';
+    ctx.globalAlpha = 0.55 + 0.2 * Math.sin(clock * 6);
+    spr(ref, px(at.x + 0.5), py(at.y + 0.5));
+    ctx.globalAlpha = 1;
   }
   function drawRocket() {
     const x = px(C.rocketPad.x + 0.5), y = py(C.rocketPad.y + 1.5);
@@ -658,6 +686,7 @@
     `<div class="chip" data-k="storage" title="倉庫の野菜">${I('storage')}<span class="lbl">倉庫</span><b class="v">0</b></div>` +
     `<div class="chip" data-k="rocket">${I('rocket')}<span class="lbl v2"></span></div>` +
     `<div class="chip" data-k="kills">${I('kill')}<span class="lbl">撃破</span><b class="v">0</b></div>` +
+    `<div class="chip farm hidden" data-k="farm" title="家畜(芝生に放した数/小屋もふくめた数)と、卵・牛乳(ロケットで売れる)">${I('chicken')}<b class="fc">0</b>${I('cow')}<b class="fw">0</b>${I('egg')}<b class="v">0</b>${I('milk')}<b class="fm">0</b></div>` +
     `<div class="chip night hidden" data-k="night">${I('night')}<span class="lbl v2"></span><b class="spd"></b></div>` +
     `</div>`;
   const chips = {};
@@ -721,6 +750,16 @@
     const rk = G.rocket.fsm.state === 'idle' ? '発射台' : G.rocket.fsm.state === 'away' ? `${G.rocket.market.name} あと${G.rocket.daysLeft}日` : '…';
     chips.rocket.querySelector('.v2').textContent = rk;
     setChip('kills', G.kills, { nopop: G.phase !== 'night' });
+    if (chips.farm && G.goods) { // 家畜と卵・牛乳(はじめて家畜になってから出す)
+      const fc = chips.farm, on = !!(G.tamedTotal || G.animals.length || G.goodsCount());
+      fc.classList.toggle('hidden', !on);
+      if (on) {
+        const cnt = (k) => G.animals.filter((a) => a.kind === k).length + '/' + G.animalCount(k);
+        const set = (sel, v) => { const el = fc.querySelector(sel); if (el && el.textContent !== v) el.textContent = v; };
+        set('.fc', cnt('chicken')); set('.fw', cnt('cow')); set('.fm', String(G.goods.milk || 0));
+        setChip('farm', G.goods.egg || 0, { text: String(G.goods.egg || 0) });
+      }
+    }
     chips.night.classList.toggle('hidden', G.phase !== 'night');
     if (G.phase === 'night') {
       chips.night.querySelector('.v2').textContent = `残りの敵 ${G.spawnQueue.length + G.liveEnemies().length}`;
@@ -795,9 +834,10 @@
   const SHORT = { till: '耕す', fert: '肥料', plant: 'タネ', harvest: '収穫', build: '建設', rocket: '出荷', refine: '精製', clone: 'クローン', buyfert: '肥料購入', guard: '見張り', night: '夜にする' };
   const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['guard', '', 'attack'], ['night', '夜にする', 'night']];
   let lastBar = '';
+  const cropNm = (k) => (!C.crops[k] ? '' : SF.breed ? SF.breed.name(k) : C.crops[k].name); // 品種改良の名前(「やや大きいルナカブ」)
   function toolbar() {
     // 夜はお金(撃破の賞金で何度も変わる)をキーに入れない: 作り直すとクリック中のボタンが入れ替わり、速度ボタンのクリックが消える
-    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds), touchMode].join('|');
+    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds), touchMode, JSON.stringify(G.breed || '')].join('|');
     if (key === lastBar) return; lastBar = key;
     MN.hideBuildPop();
     const day = G.phase === 'day';
@@ -810,7 +850,7 @@
     let ch = $('chainTip');
     if (!ch) { ch = Object.assign(document.createElement('div'), { id: 'chainTip' }); $('stage').append(ch); }
     const chain = day && (tool === 'plant' || tool === 'build');
-    if (chain) { const nm = tool === 'plant' ? (C.crops[toolArg] || {}).name : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除'); }
+    if (chain) { const nm = tool === 'plant' ? cropNm(toolArg) : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除'); }
     ch.className = chain ? 'chain show' : 'chain';
     for (const [id, name, ic] of CMDS) {
       if (id === 'guard') { const g = btn(tb, `${I(ic)}<span class="tl">見張り ${G.guardOn ? 'ON' : 'OFF'}</span>`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn); g.title = '夜にロボが母屋の近くで敵をパンチする'; g.dataset.cmd = 'guard'; g.dataset.short = '見張り' + (G.guardOn ? 'ON' : 'OFF'); continue; }
@@ -824,7 +864,9 @@
       C.nightSpeeds.forEach((sp, i) => { const b = btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp); b.classList.add('spd'); b.dataset.spd = sp; });
       sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: touchMode ? 'ワナをタップで情報と優先ターゲット。' : 'キー 1〜4 で速度。ワナをクリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
-      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
+      const BR = SF.breed;
+      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${cropNm(k)}<b class="n">×${G.seeds[k]}</b><small>${BR ? BR.days(k) : c.days}日・${BR ? BR.basePrice(k) : c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
+      if (BR) { const n = BR.total(), b = btn(sub, `${I('seed')}品種改良${n ? `<b class="n">●${n}</b>` : ''}<small>K</small>`, () => BR.open(toolArg), false, false); b.dataset.cmd = 'breed'; b.classList.add('brdbtn'); }
     } else if (tool === 'build') {
       for (const k of C.buildMenu) {
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
@@ -861,7 +903,7 @@
     if (tool !== 'plant' && tool !== 'build') return;
     let why = null;
     if (G.ap < 1) why = 'APがなくなったメモ。';
-    else if (tool === 'plant' && !(G.seeds[toolArg] > 0)) why = (C.crops[toolArg] ? C.crops[toolArg].name : '') + 'のタネがなくなったメモ。';
+    else if (tool === 'plant' && !(G.seeds[toolArg] > 0)) why = cropNm(toolArg) + 'のタネがなくなったメモ。';
     else if (tool === 'build' && C.buildings[toolArg] && G.money < C.buildings[toolArg].cost) why = 'お金が足りなくなったメモ。';
     if (!why) return;
     const warn = G.toastKind === 'warn' && G.toastT > 2.9 ? G.toastMsg : ''; // 今の作業で出た注意(電線が届かない など)は残す
@@ -873,7 +915,7 @@
     const was = tool === t && toolArg === arg;
     tool = t; toolArg = arg; lastBar = '';
     keepPlacing();
-    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? C.crops[arg].name + 'をまいたメモ。' : '') : (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '')) + '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)');
+    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? cropNm(arg) + 'をまいたメモ。' : '') : (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '')) + '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)');
   }
   function cmd(id) {
     if (id === 'night') { setTool(null); MN.close(true); nightHover = false; G.startNight(); }
@@ -896,10 +938,13 @@
   function onClick(sel, fn) { const el = $('modal').querySelectorAll(sel); el.forEach((e, i) => (e.onclick = () => fn(i))); }
   function rocketModal() {
     const { items, value } = G.rocketInfo();
-    const cnt = {}; for (const it of items) cnt[it.crop] = (cnt[it.crop] || 0) + 1;
-    modal(`<h2>${I('rocket')} ロケット出荷</h2><p>積む野菜: ${Object.entries(cnt).map(([k, n]) => MN.sprite(k, 'mini') + C.crops[k].name + '×' + n).join('、')}(最大${C.rocket.capacity}個)</p>
-      <p>燃料${C.rocket.fuel}・1AP を使います。どの市場へ?</p><div class="cards">` +
-      C.rocket.markets.map((m) => `<button class="card mk"><b>${m.name}</b>往復${m.days}日<br>見込み <span class="big">${Math.round(value * m.mult)}C</span></button>`).join('') +
+    // 品種改良した野菜は名前ごとに数える。重さがふつう(1)でない野菜があれば「積める重さ」で出す
+    const cnt = {}, BR = SF.breed; let odd = false;
+    for (const it of items) { const nm = BR ? BR.itemName(it) : C.crops[it.crop].name, key = it.crop + '|' + nm; (cnt[key] = cnt[key] || { k: it.crop, nm, n: 0 }).n++; if (BR && BR.load(it.tr) !== 1) odd = true; }
+    const w = BR ? Math.round(items.reduce((a, it) => a + BR.load(it.tr), 0) * 10) / 10 : items.length;
+    modal(`<h2>${I('rocket')} ロケット出荷</h2><p>積む野菜: ${Object.values(cnt).map((o) => MN.sprite(o.k, 'mini') + o.nm + '×' + o.n).join('、')}(${odd ? '重さ ' + w + ' / ' + C.rocket.capacity : '最大' + C.rocket.capacity + '個'})</p>
+      ${G.goodsCount && G.goodsCount() ? `<p>冷蔵コンテナ: ${MN.icon('egg')}${MN.icon('milk')}${G.goodsText()}(積める数は減らない・${G.goodsValue()}C〜)</p>` : ''}<p>燃料${C.rocket.fuel}・1AP を使います。どの市場へ?</p><div class="cards">` +
+      C.rocket.markets.map((m) => `<button class="card mk"><b>${m.name}</b>往復${m.days}日<br>見込み <span class="big">${Math.round((value + (G.goodsValue ? G.goodsValue() : 0)) * m.mult)}C</span></button>`).join('') +
       `</div><button class="big cancel">やめる</button>`, 'rocket');
     G.modalOpen = 'rocket';
     onClick('.mk', (i) => { modal(null); G.modalOpen = null; G.launch(C.rocket.markets[i].id); });

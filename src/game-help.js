@@ -169,11 +169,15 @@
       [SP('solar'), 'ソーラー', '毎朝 電力+' + C.buildings.solar.gen], [SP('battery'), '蓄電池', '電力を貯める'], [SP('filter'), 'ろ過装置', '電気→きれいな水'],
       [SP('pipe'), 'パイプ', '水を遠くへ'], [SP('pole'), '電柱', '電線を遠くへ'], [SP('refinery'), '精製機', '野菜→燃料'],
       [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く・ビートルをひっくり返す'],
+      [SP('arrow_w.idle'), '1マス矢印', '道に置く床。のった敵を矢印の向きへ1マス押し戻す'], [SP('uturn.idle'), 'Uターン矢印', '道に置く床。回れ右 → 前の曲がり角まで戻る'], [SP('mochi.idle'), 'トリモチ', '道に置く床。' + C.buildings.mochi.time + '秒ジタバタ・一晩' + C.buildings.mochi.charges + '回'], [I('slow'), '動かすワナ', '矢印・Uターンは同じ敵に一晩1回だけ。女王・カラスには効かない'],
     ]) + sec('作物・敵', Object.keys(C.crops).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
       [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('beetle.flip'), 'ビートルの弱点', 'かかし灯台の光でひっくり返る: ' + C.beetleFlip.time + '秒 装甲0・ダメージ×' + C.beetleFlip.dmgMult], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
+      [SP('chicken.walk'), '宇宙ニワトリ', '3日目から。作物をつつく。倒すと' + Math.round(C.enemies.chicken.tame * 100) + '%で家畜に'], [SP('cow.walk'), '宇宙ウシ', '4日目から。のっそり母屋へ。倒すと' + Math.round(C.enemies.cow.tame * 100) + '%で家畜に'], [SP('chicken.stuck'), 'ジタバタ', 'トリモチにくっついて動けない'],
+      [SP('chicken.idle'), '家畜', '緑の芝生に放す(AP 1)。毎朝 卵・牛乳'], [I('egg'), '卵', 'ロケットで' + C.livestock.goods.egg.price + 'C'], [I('milk'), '牛乳', 'ロケットで' + C.livestock.goods.milk.price + 'C'],
     ])) + sec('土と しるし', [
       [SP('tile.waste'), '荒れ地', '耕すと ふつう土'], [SP('tile.plain'), 'ふつう土', 'タネがまける'], [SP('tile.rich'), '栄養土', '肥料1回'], [SP('tile.best'), '特上土', '肥料2回'],
       [I('harvest'), '収穫', '育った作物をダブルクリック(AP 0)'],
+      [I('seed'), '品種改良', '収穫で熟練度 → ポイントで 大きい⇔小さい・辛い⇔甘い・重い⇔軽い・渋い⇔淡い(AP 0・【品種】/ K)'],
       [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('bot'), 'ロボの範囲', '点線の四角。中の作業は AP 1、外は AP 2'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
     ]);
   }
@@ -576,7 +580,7 @@
   // =====================================================================
   const BHINT = {
     solar: '毎朝 電力+' + C.buildings.solar.gen + '!', battery: '貯められる電力+' + C.buildings.battery.cap + '!(発電はしないメモ)', filter: '電力2 → 浄水8。青い範囲に水やり', pipe: '水の届く範囲を延ばすメモ',
-    pole: '電線を' + C.wireRange + 'マス延ばすメモ', fence: '歩く敵は通れない!となりの柵とつながるメモ', refinery: '野菜 → 燃料(ロケット・発電機用)', generator: '夜に電力が足りない時、燃料を燃やす',
+    pole: '電線を' + C.wireRange + 'マス延ばすメモ', fence: '歩く敵は通れない!となりの柵とつながるメモ', arrow: '矢印の向きへ1マス押し戻す!向きはクリックで変えるメモ', uturn: 'のった敵は回れ右!前の曲がり角まで戻る', mochi: 'ぺたっ!のった敵がジタバタ(一晩' + C.buildings.mochi.charges + '回)', refinery: '野菜 → 燃料(ロケット・発電機用)', generator: '夜に電力が足りない時、燃料を燃やす',
   };
   G.on(function (type, d) {
     switch (type) {
@@ -596,10 +600,18 @@
       case 'fertile': hint('fertile', '倒れた敵で土が肥えた!', [d.x, d.y]); break;
       case 'fenceHit': hint('fenceHit', '柵をかじってる!止まってる今がチャンス', [d.b.x, d.b.y]); break;
       case 'fenceBreak': hint('fenceBreak', '柵がこわれた…昼にまた建てるメモ', [d.b.x, d.b.y]); break;
-      case 'spawn': if (d.e && d.e.kind === 'beetle') hint('beetle', 'かたいビートル!弱点はかかし灯台の光', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'spawn': if (d.e && d.e.kind === 'beetle') hint('beetle', 'かたいビートル!弱点はかかし灯台の光', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null));
+        else if (d.e && (d.e.kind === 'chicken' || d.e.kind === 'cow')) hint('sp_' + d.e.kind, (d.e.kind === 'chicken' ? '宇宙ニワトリ' : '宇宙ウシ') + '!倒すと運がよければ家畜に', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'floorPush': hint('floorPush', 'ボヨーン!押し戻した(同じ敵には一晩1回)', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'floorUturn': hint('floorUturn', '回れ右!前の曲がり角まで戻るメモ', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'floorStick': hint('floorStick', 'トリモチでジタバタ!今のうちメモ', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'tame': hint('tame', '家畜になった!昼に芝生へ放すメモ', [d.e.x - 0.5, d.e.y - 1]); break;
+      case 'release': hint('release', '毎朝 卵・牛乳をくれるメモ', [d.x, d.y]); break;
+      case 'produce': hint('produce', 'ロケットで野菜と一緒に売れるメモ', [d.a.x, d.a.y]); break;
       case 'flip': hint('flip', 'ひっくり返った!今なら装甲0・ダメージ×' + C.beetleFlip.dmgMult, () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
       case 'heavy': hint('heavy', 'ロボの範囲の外は AP 2…持ち場を動かすと楽メモ', [d.x, d.y]); break;
       case 'robotHome': hint('robotHome', 'ここが新しい持ち場!まわりは AP 1', [d.x, d.y]); break;
+      case 'breedPoint': hint('breedPoint', '品種改良ポイント!上の【品種】(K)で性質を変えられる', [d.x, d.y]); break;
       case 'morning': {
         if (!d.first && (!AUTO || Q.has('cards'))) queueCard(morningCard(), 2.1);
         night = null;

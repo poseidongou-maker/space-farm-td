@@ -127,6 +127,43 @@
         else if (d.tool === 'clone') burst(x, y - 8, 14, ['#e0a0ff', '#80f0ff', '#fff'], { s0: 10, s1: 35, extra: { add: true } });
         break;
       }
+      // ---- 床のワナ・家畜(src/game-critters.js) ----
+      case 'floorPush': { // 1マス矢印: ボヨーン!バネの星と砂ぼこり
+        const b = d.b, x = px(b.x + 0.5), y = py(b.y + 0.5) - 6;
+        burst(x, y, 9, ['#ffe070', '#fff6b0', '#ffffff', '#ffb040'], { a0: Math.PI * 1.05, a1: Math.PI * 1.95, s0: 25, s1: 60, extra: { add: true, life: 0.45, drag: 2 } });
+        part({ kind: 'ring', x, y: y + 2, col: '#ffe080', life: 0.35, size: 9, add: true });
+        FX.shake(0.8, 0.1);
+        break;
+      }
+      case 'floorUturn': { // Uターン矢印: くるっと回る光の輪
+        const b = d.b, x = px(b.x + 0.5), y = py(b.y + 0.5) - 6;
+        part({ kind: 'ring', x, y, col: '#ff9a3a', life: 0.5, size: 10, add: true });
+        burst(x, y, 8, ['#ff9a3a', '#ffe080', '#c070ff'], { s0: 15, s1: 40, extra: { add: true, life: 0.5, drag: 2 } });
+        break;
+      }
+      case 'floorStick': { // トリモチ: ぺたっ!白いモチが飛び散る
+        const e = d.e, x = px(e.x), y = py(e.y) - 2;
+        burst(x, y, 10, ['#ffffff', '#f2eee0', '#d8c8a0', '#ffc8e0'], { a0: Math.PI * 1.05, a1: Math.PI * 1.95, s0: 15, s1: 45, extra: { g: 140, life: 0.5, size: 2 } });
+        FX.shake(0.6, 0.08);
+        break;
+      }
+      case 'floorFree': { const e = d.e; burst(px(e.x), py(e.y) - 2, 5, ['#ffffff', '#d8c8a0'], { a0: Math.PI * 1.2, a1: Math.PI * 1.8, s0: 10, s1: 30, extra: { g: 150, life: 0.4 } }); break; } // ちぎって抜け出す
+      case 'tame': { // 家畜になった: ハートが飛んで、はねて喜ぶ
+        const e = d.e, x = px(e.x), y = py(e.y);
+        if (!spriteFx('fx_heart.pop', x, y - 8, { keep: true })) part({ kind: 'ring', x, y: y - 8, col: '#ff7ab8', life: 0.5, size: 8, add: true, keep: true });
+        spriteFx(d.kind + '.happy', x, y, { keep: true, life: 0.9 });
+        burst(x, y - 8, 12, ['#ff7ab8', '#ffb0d8', '#ffffff', '#fff0a0'], { s0: 15, s1: 45, extra: { add: true, g: -25, life: 0.9, drag: 1.5, keep: true } });
+        if (!FX.tameSeen) FX.tameSeen = {};
+        if (!FX.tameSeen[d.kind + G.day]) FX.tameSeen[d.kind + G.day] = 1, banner(C.livestock.kinds[d.kind].name + 'が家畜になった!', '昼に緑の芝生へ放すと、毎朝' + C.livestock.goods[C.livestock.kinds[d.kind].good].name + 'をくれるメモ', '#ff9ad0', 1.8);
+        break;
+      }
+      case 'release': { const x = px(d.x + 0.5), y = py(d.y + 0.5); spriteFx('fx_heart.pop', x, y - 10); burst(x, y - 4, 8, ['#8af060', '#c8ff80', '#ffffff'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 15, s1: 35, extra: { g: 100, kind: 'leaf', life: 0.8 } }); break; }
+      case 'produce': { // 朝: 卵・牛乳
+        const a = d.a, x = px(a.ax), y = py(a.ay);
+        G.floatText((d.good === 'egg' ? '卵' : '牛乳') + '+1', a.ax, a.ay - 1.2, d.good === 'egg' ? '#fff4d0' : '#e0f4ff', true);
+        burst(x, y - 8, 6, ['#ffffff', '#fff0a0'], { s0: 10, s1: 25, extra: { add: true, g: -20, life: 0.7 } });
+        break;
+      }
       case 'fenceHit': { // 柵をかじる: 木くず
         const x = px(d.b.x + 0.5), y = py(d.b.y + 0.5) - 7;
         if (G.speed < 16) burst(x, y, 3, ['#d8c8a0', '#8a5a36', '#a89878'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 12, s1: 30, extra: { g: 120, life: 0.5 } });
@@ -156,6 +193,7 @@
       }
       case 'kill': {
         const e = d.e, x = px(e.x), y = py(e.y) - 5;
+        if (e.tamed) { FX.coinsTo(e.x, e.y, Math.min(8, Math.max(1, Math.round(d.reward / 3))), 0.15); break; } // 家畜になった: 煙のかわりにハート(下の 'tame')
         if (e.kind === 'queen') {
           if (!spriteFx('fx_big.boss_die', x, y + 10)) bigBoom(x, y, 2); FX.shake(J.shakeBoss, 0.8);
           FX.slowT = J.bossSlowMo; FX.flashT = 0.25;

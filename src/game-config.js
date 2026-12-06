@@ -57,6 +57,37 @@ SF.CFG = {
     melon:  { name: 'クリスタルメロン', days: 5, price: 230, soil: 3, ripeSeeds: 1 },
   },
 
+  // ---- 品種改良(src/game-breed.js)。作物の品種ごとに、収穫した数で「熟練度」がたまり、しきい値ごとにポイント1。
+  // ポイント1つで4つの軸のどれかを1段階どちらかへ(AP は使わない)。次にまくタネから性質と名前が変わる。ランごとにリセット(研究ポイントとは別)。
+  breed: {
+    xpHarvest: 1,             // 1回の収穫でたまる熟練度
+    xpRipe: 1,                //   完熟ならさらに +1
+    thresholds: [3, 7, 12, 20, 30, 45, 65, 90, 120, 160], // 熟練度がこの値に届くたびにポイント +1(累計)
+    maxLevel: 3,              // 1つの軸は -3〜+3(やや / ふつう / とても)
+    degree: ['', 'やや', '', 'とても'], // 段階ごとの言葉(1=やや大きい、2=大きい、3=とても大きい)
+    nameMax: 2,               // 名前につける形容詞の数(強い順。同じなら axes の順)
+    // 軸: a = 左(レベルがマイナス)、b = 右(プラス)。並びは名前につける時の優先順(大きさ・味・重さ・渋さ)
+    axes: [
+      { id: 'size',   a: '大きい', b: '小さい' },
+      { id: 'taste',  a: '辛い',   b: '甘い' },
+      { id: 'weight', a: '重い',   b: '軽い' },
+      { id: 'astr',   a: '渋い',   b: '淡い' },
+    ],
+    // 1段階あたりの効果(段階ぶん足し算)。どちらの側も「いいこと1つ・困ること1つ」
+    //   price: 売値 +割合 / grow: 育つ日数 −割合(四捨五入、最低1日)/ smell: バッタがにおう距離 +マス(この作物だけ)
+    //   eat: 虫が食べる時間 +割合 / load: ロケットに積む重さ +割合(積める量は重さの合計 rocket.capacity まで)
+    //   crow: カラスのきらい度(ワナ何個ぶん守られているように見えるか。crowIgnore 以上ならカラスは来ない)
+    //   soil: 土が合わない時の売値 poorSoilMult に +(1 まで)
+    effects: {
+      size:   { a: { price: 0.10, smell: 0.5 },  b: { grow: 0.2, price: -0.08 } },
+      taste:  { a: { smell: -1, price: -0.05 },  b: { price: 0.07, smell: 1 } },
+      weight: { a: { eat: 0.35, load: 0.2 },     b: { load: -0.15, eat: -0.12 } },
+      astr:   { a: { crow: 1.5, price: -0.05 },  b: { soil: 0.1, crow: -0.5 } },
+    },
+    crowIgnore: 4.5,          // crow がこれ以上(渋い+3)ならカラスはその作物をねらわない
+    look: { size: 0.1 },      // 見た目: 大きさ1段階で 10% 大きく/小さく描く
+  },
+
   // ---- 建物 ----
   // kind: facility=施設 / trap=ワナ / pole=電柱
   buildings: {
@@ -70,6 +101,12 @@ SF.CFG = {
     // 柵: 歩く敵(バッタなど)が通れない壁。敵はよけて回り道するか、かじって壊す(hp が 0 で壊れて通れるようになる)。カラスは飛びこえる。
     //   となりの柵とつながって描く(オートタイル)。昼に【修理】で hp が全回復(repairCost C、AP なし)
     fence:     { name: '柵',             kind: 'fence',    cost: 10,  hp: 30, repairCost: 4, note: '歩く敵が通れない壁。かじられると壊れる(耐久30)。カラスは飛びこえる' },
+    // ---- 床のワナ(移動制御。src/game-critters.js)。道の上だけに置けるパネル(道はふさがない)。バネじかけなので電気はいらない。
+    //   1マス矢印・Uターン矢印は「動かすワナ」: 同じ敵には一晩に1回だけ(どれか1つ。そうしないと母屋まで来られなくなる)。女王イナゴは重すぎて動かない。
+    //   radar = レーダーチャートの評価値(足止め・範囲など、0〜5)。飛ぶ敵(カラス)は床にふれないので効かない
+    arrow:     { name: '1マス矢印',      kind: 'floor', effect: 'push',  cost: 15, radar: { slow: 2, area: 0.8 }, note: '敵を矢印の向きへ1マス押し戻す(ボヨーン!)。動かすワナは同じ敵に一晩1回。向きは置いた後に変えられる' },
+    uturn:     { name: 'Uターン矢印',    kind: 'floor', effect: 'uturn', cost: 35, radar: { slow: 4, area: 0.8 }, note: '敵がくるっと回れ右。来た道を前の曲がり角まで戻ってから、また進む。動かすワナは同じ敵に一晩1回' },
+    mochi:     { name: 'トリモチ',       kind: 'floor', effect: 'stick', cost: 20, time: 1.5, charges: 3, recatch: 4, bossMult: 0.35, radar: { slow: 3, area: 0.8 }, note: 'のった敵がモチにからまって1.5秒ジタバタ。一晩3回まで(朝に自動で張り直す)。同じ敵は4秒あけないとくっつかない' },
     // ---- ワナ(TRAP_STATS.md)。proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
     //   antiAir = 飛ぶ敵(カラス)へのダメージ倍率(0 なら空に当たらない)、pierce = 無視できる装甲の量(貫通)
     sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, antiAir: 1.5, pierce: 0, proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスに強い(対空×1.5)' },
@@ -126,7 +163,9 @@ SF.CFG = {
     slowMoScale: 0.3,         //   その間の時間の速さ
     rewardDelay: 2.4,         // シーズンクリアのバナーを見せてから報酬を出すまでの秒数
   },
-  buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor', 'fence'],
+  buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor', 'fence', 'arrow', 'uturn', 'mochi'],
+  // 床のワナの発動: 敵がパネルの中心からこの距離に来たら(マス)/ 押し戻しの演出の時間(秒)/ 動かすワナが効かない敵
+  floor: { trigger: 0.3, pushTime: 0.4, noMove: ['queen'] },
 
   // ---- 資源の売り買い ----
   fertPrice: 15,              // 肥料の値段(市場で購入)
@@ -148,6 +187,9 @@ SF.CFG = {
     beetle: { name: '甲殻ビートル',   hp: 80,  armor: 3, speed: 0.5, target: 'house', reward: 10,  dmg: 3, fenceDmg: 10 },
     crow:   { name: 'メテオカラス',   hp: 15,  armor: 0, speed: 1.5, target: 'crop',  reward: 4,   dmg: 1, fly: true },
     queen:  { name: '女王イナゴ',     hp: 420, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true, fenceDmg: 30 },
+    // 宇宙ニワトリ・宇宙ウシ: 倒すと tame の確率で家畜になる(livestock)
+    chicken: { name: '宇宙ニワトリ', hp: 14, armor: 0, speed: 1.2,  target: 'crop',  reward: 3, dmg: 1, fenceDmg: 2, tame: 0.25 },
+    cow:     { name: '宇宙ウシ',     hp: 55, armor: 0, speed: 0.45, target: 'house', reward: 8, dmg: 2, fenceDmg: 8, tame: 0.15 },
   },
   // ---- 甲殻ビートルの弱点: かかし灯台の光で目がくらんで、ひっくり返る ----
   // ひっくり返っている間(time 秒)は動けず、装甲 0・受けるダメージ ×dmgMult。起き上がってから cooldown 秒は、また光を浴びてもひっくり返らない
@@ -168,11 +210,23 @@ SF.CFG = {
   wave(day) {
     const w = [];
     const bugs = 2 + Math.ceil(day * 0.7), beetles = day >= 3 ? Math.floor((day - 1) / 2) : 0, crows = day >= 3 ? Math.floor(day / 3) : 0;
+    const L = this.livestock, chickens = day >= L.chickenFrom ? Math.min(L.chickenMax, 1 + Math.floor((day - L.chickenFrom) / 2)) : 0, cows = day >= L.cowFrom ? Math.min(L.cowMax, 1 + Math.floor((day - L.cowFrom) / 3)) : 0;
     for (let i = 0; i < bugs; i++) w.push('bug');
     for (let i = 0; i < beetles; i++) w.splice(Math.min(w.length, 2 + i * 3), 0, 'beetle');
     for (let i = 0; i < crows; i++) w.splice(Math.min(w.length, 1 + i * 2), 0, 'crow');
+    for (let i = 0; i < chickens; i++) w.splice(Math.min(w.length, 3 + i * 3), 0, 'chicken');
+    for (let i = 0; i < cows; i++) w.splice(Math.min(w.length, 5 + i * 4), 0, 'cow');
     if (day % this.bossEvery === 0) w.push('queen');
     return w;
+  },
+  // ---- 家畜(src/game-critters.js)。宇宙ニワトリ・宇宙ウシを倒すと、enemies.*.tame の確率で家畜になる(サイコロの「家畜の勘」で ×2)。
+  //   家畜は緑の芝生のマスに放せる(昼・AP はふつうの作業と同じ。1マスに1匹)。毎朝 good を1つ作る。卵・牛乳はロケットで売れる(売値 goods.*.price)
+  livestock: {
+    chickenFrom: 3, chickenMax: 4,     // 何日目から来るか・1晩の最大数
+    cowFrom: 4, cowMax: 3,
+    kinds: { chicken: { name: 'ニワトリ', good: 'egg' }, cow: { name: 'ウシ', good: 'milk' } },
+    goods: { egg: { name: '卵', price: 12 }, milk: { name: '牛乳', price: 28 } },
+    tameMax: 0.6,                      // 家畜化の確率の上限
   },
 
   // ---- 運命のサイコロ(src/game-dice.js) ----
@@ -198,6 +252,7 @@ SF.CFG = {
       { id: 'fert',    name: '肥料の大袋',     desc: '肥料 +3', fert: 3 },
       { id: 'water',   name: '彗星の氷',       desc: '浄水 +12', water: 12 },
       { id: 'seed',    name: 'レアなタネ',     desc: 'ネビュラトマト×2 か クリスタルメロン×1', seeds: [['tomato', 2], ['melon', 1]] },
+      { id: 'tame',    name: '家畜の勘',       desc: '今夜はニワトリ・ウシの家畜化チャンス ×2', tame: 2 },
     ],
     // 6-6 大当たり: 全部のせ
     jackpot: { id: 'jackpot', name: '大当たり!宇宙ジャックポット', desc: 'お金 +(100 + 20×日)C・明日の AP +3・肥料 +3・ワナ1つただで強化', money: 100, moneyPerDay: 20, ap: 3, fert: 3, upgrade: 1 },

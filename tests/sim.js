@@ -17,7 +17,7 @@ const sb = { console, Math, JSON, Object, Array, String, Map, Set, Number, Error
   location: { search: process.argv[2] || '' }, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: (f) => { sb._raf = f; },
   document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el(), addEventListener: noop } };
 Object.assign(sb, { addEventListener: noop, innerWidth: 1280, innerHeight: 800 }); vm.createContext(sb); sb.window = sb;
-const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-dice.js', 'src/game-ui.js', 'src/game-help.js'];
+const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-critters.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-dice.js', 'src/game-ui.js', 'src/game-help.js', 'src/game-breed.js'];
 for (const f of files) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
 const SF = sb.SF, G = SF.game, C = SF.CFG, MN = SF.menu;
 const fail = (m) => { console.log('FAIL: ' + m); process.exitCode = 1; };
@@ -385,11 +385,13 @@ if (SF.errors.length) process.exitCode = 1;
   G.newRun(51); G.phase = 'day'; G.money = 9999; G.ap = 99; G.unlocked.push('tractor');
   ok(C.start.buildings.every(([k, x, y]) => G.tile(x, y).b && G.tile(x, y).b.type === k && G.tile(x, y).soil === 0), '最初からある施設は荒れ地の上(置ける)');
   ok(A('till', 23, 9), '耕す (23,9)');
-  const errs = C.buildMenu.map((k) => G.check('build', 23, 9, k));
+  const notFloor = C.buildMenu.filter((k) => C.buildings[k].kind !== 'floor'); // 床のワナ(道の上だけ)は「道に置く」理由
+  ok(C.buildMenu.filter((k) => C.buildings[k].kind === 'floor').every((k) => /道/.test(G.check('build', 23, 9, k) || '')), '床のワナは畑には置けない(道の上だけ)');
+  const errs = notFloor.map((k) => G.check('build', 23, 9, k));
   ok(errs.every((e) => /畑の上には建てられない/.test(e || '')), '耕した畑には何も建てられない: ' + errs[0]);
-  ok(C.buildMenu.every((k) => /畑の上/.test(G.check('build', 25, 8, k) || '')), '最初から耕してある畑(ふつう土)にも建てられない');
+  ok(notFloor.every((k) => /畑の上/.test(G.check('build', 25, 8, k) || '')), '最初から耕してある畑(ふつう土)にも建てられない');
   A('plant', 23, 9, 'turnip'); ok(!!G.check('build', 23, 9, 'fence'), '作物のあるマスにも建てられない');
-  ok(MN.subEntries('build', 23, 4, {}).every((s) => /畑の上/.test(s.err || '')), '建設のサブメニューは全部「畑の上」の理由つき');
+  ok(MN.subEntries('build', 23, 4, {}).every((s) => /畑の上|道/.test(s.err || '')), '建設のサブメニューは全部「畑の上」の理由つき');
   const t = G.tile(20, 9); t.soil = 3; ok(/畑の上/.test(G.check('build', 20, 9, 'sprinkler') || ''), '特上土でもだめ');
   ok(!G.check('build', 21, 9, 'sprinkler') && A('build', 21, 9, 'sprinkler'), '荒れ地には建てられる');
   console.log('no-build-on-field ok');
@@ -482,5 +484,194 @@ if (SF.errors.length) process.exitCode = 1;
   ok(again === 0, '起き上がってから ' + F.cooldown + ' 秒はひっくり返らない');
   ok(SF.getAnim('beetle.flip') && SF.validate().length === 0, 'ひっくり返ったアニメ(beetle.flip)と状態の定義');
   console.log('beetle flip ok');
+}
+if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.exitCode = 1; }
+
+// ---- 床のワナ(1マス矢印・Uターン矢印・トリモチ)と家畜(宇宙ニワトリ・宇宙ウシ) ----
+{
+  const mk = (kind, x, y) => { const e = { kind, d: C.enemies[kind], fsm: new SF.Fsm('enemy', kind), x, y, hp: 999, maxHp: 999, wp: (G.roadAt(Math.floor(x), Math.floor(y)) || { seg: 0 }).seg + 2, mode: C.enemies[kind].fly ? 'fly' : 'path', target: null, eatT: 0, eats: 1, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 }; return e; };
+  const setup = (seed, floors) => {
+    G.newRun(seed); G.phase = 'day'; G.money = 9999; G.ap = 99;
+    for (const [x, y, k, dir] of floors) { ok(A('build', x, y, k), k + ' を道 (' + x + ',' + y + ') に置く: ' + G.toastMsg); if (dir != null) G.turnFloor(x, y, dir); }
+    for (let i = 0; i < 300; i++) frame(); // ロボが着いてパネルが落ちてくる
+    G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+  };
+  const ev = {}; G.on((ty) => { ev[ty] = (ev[ty] || 0) + 1; });
+  const steps = (n, fn) => { for (let i = 0; i < n; i++) { G.step(C.simStep); if (fn) fn(i); } };
+  // 置ける場所: 道の上だけ。道はふさがない
+  G.newRun(60); G.phase = 'day'; G.money = 999; G.ap = 99;
+  ok(/道/.test(G.check('build', 12, 6, 'arrow') || '') && !G.check('build', 10, 3, 'arrow') && !G.check('build', 10, 3, 'mochi'), '床のワナは道の上だけ: ' + G.check('build', 12, 6, 'arrow'));
+  ok(/通り道/.test(G.check('build', 10, 3, 'sprinkler') || ''), 'ふつうのワナは今までどおり道に置けない');
+  ok(G.autoDir(10, 3) === 3 && G.autoDir(14, 6) === 0 && G.autoDir(18, 10) === 3, '矢印の向きは自動で「敵の進む向きの反対」 ' + [G.autoDir(10, 3), G.autoDir(14, 6), G.autoDir(18, 10)]);
+  ok(MN.entriesFor(10, 3).entries.some((e) => e.id === 'build') && MN.subEntries('build', 10, 3, {}).every((s) => C.buildings[s.type].kind === 'floor'), '道のメニュー: 床のワナだけ建てられる');
+  // 1) 1マス矢印: 1マス押し戻す。同じ敵には一晩1回
+  setup(61, [[10, 3, 'arrow']]);
+  ok(G.tile(10, 3).b.dir === 3 && G.tile(10, 3).b.fsm.variant === 'arrow_w', '矢印は西向き(押し戻す)');
+  let e = mk('beetle', 7.5, 3.5); G.enemies.push(e);
+  const p0 = ev.floorPush || 0; let minX = 99, pushedAt = null;
+  steps(60 * 6, () => { if (e.push && !pushedAt) pushedAt = e.x; if ((ev.floorPush || 0) > p0) minX = Math.min(minX, e.x); });
+  ok((ev.floorPush || 0) === p0 + 1 && e.moved && Math.abs(minX - 9.5) < 0.05 && pushedAt > 10.2, '1マス矢印で1マス押し戻す (押された位置 ' + (pushedAt || 0).toFixed(2) + ' → ' + minX.toFixed(2) + ')');
+  steps(60 * 8);
+  ok((ev.floorPush || 0) === p0 + 1 && e.x > 12, '同じ敵は二度押されない(一晩1回)・道は進める x=' + e.x.toFixed(2));
+  ok(G.tile(10, 3).b.uses === 1, '発動の回数');
+  // 矢印の先が道でなければ何も起きない / 女王は重くて動かない / カラスは飛んでいるので効かない
+  setup(62, [[10, 3, 'arrow', 0]]);
+  e = mk('beetle', 8.5, 3.5); const q = mk('queen', 7.0, 3.5), cr = mk('crow', 7.0, 3.5); cr.eats = 9; G.enemies.push(e, q, cr);
+  const p1 = ev.floorPush || 0; steps(60 * 8);
+  ok((ev.floorPush || 0) === p1 && !e.moved && !q.moved && e.x > 11, '先が道じゃない向き・女王・カラスには効かない');
+  // 2) Uターン矢印: 回れ右して前の曲がり角まで戻る → また進む。動かすワナは2つ目も効かない
+  setup(63, [[10, 3, 'uturn'], [12, 3, 'arrow']]);
+  e = mk('beetle', 8.5, 3.5); e.d = Object.assign({}, C.enemies.beetle, { speed: 1 }); G.enemies.push(e);
+  let turnX = 99, back = false, u0 = ev.floorUturn || 0, pz = ev.floorPush || 0;
+  steps(60 * 25, () => { if (e.mode === 'uturn') turnX = Math.min(turnX, e.x); if (e.mode === 'path' && turnX < 99 && !back) back = true; });
+  ok((ev.floorUturn || 0) === u0 + 1 && Math.abs(turnX - 6.5) < 0.05 && back, 'Uターン: 曲がり角 (6,3) まで戻った (' + turnX.toFixed(2) + ')');
+  ok(e.x > 13 || e.y > 4 || e.mode === 'house', 'Uターンのあと、もう一度パネルを通っても回らずに進む (' + e.x.toFixed(1) + ',' + e.y.toFixed(1) + ' ' + e.mode + ')');
+  ok((ev.floorPush || 0) === pz, '動かすワナは同じ敵に一晩1回だけ(Uターンのあとの矢印は効かない)');
+  // 3) トリモチ: 1.5秒ジタバタ。一晩3回まで。同じ敵は4秒あけないとくっつかない
+  setup(64, [[9, 3, 'mochi'], [10, 3, 'mochi']]);
+  const M = C.buildings.mochi;
+  e = mk('beetle', 7.5, 3.5); e.d = Object.assign({}, C.enemies.beetle, { speed: 1 }); G.enemies.push(e);
+  let stuckSteps = 0, sx = null, still = true;
+  steps(60 * 5, () => { if (e.fsm.state === 'stuck') { stuckSteps++; if (sx == null) sx = e.x; else if (e.x !== sx) still = false; } });
+  ok(Math.abs(stuckSteps / 60 - M.time) < 0.1 && still, 'トリモチで ' + M.time + ' 秒止まる (' + (stuckSteps / 60).toFixed(2) + ' 秒・動かない)');
+  ok(e.sticks === 1 && G.tile(9, 3).b.charges === M.charges - 1 && G.tile(10, 3).b.charges === M.charges, 'となりのトリモチには ' + M.recatch + ' 秒くっつかない');
+  ok(SF.getAnim('beetle.stuck') && SF.getAnim('chicken.stuck') && SF.getAnim('queen.stuck'), 'ジタバタのアニメ');
+  // 回数: 3回で使い切り → 朝に張り直す
+  setup(65, [[10, 3, 'mochi']]);
+  for (let i = 0; i < 5; i++) { const b = mk('bug', 6.5 - i * 1.2, 3.5); b.d = Object.assign({}, C.enemies.bug, { target: 'house' }); G.enemies.push(b); }
+  steps(60 * 20);
+  const mo = G.tile(10, 3).b;
+  ok(mo.charges === 0 && mo.fsm.state === 'spent' && mo.uses === M.charges, 'トリモチは一晩 ' + M.charges + ' 回で使い切り (' + mo.fsm.state + ')');
+  G.enemies = []; for (let i = 0; i < 60 * 5 && G.phase === 'night'; i++) G.step(C.simStep);
+  ok(G.phase === 'day' && mo.charges === M.charges && mo.fsm.state === 'armed', '朝に張り直す');
+  // 4) 矢印の向きを変える(昼・AP なし)
+  const ap0 = G.ap - G.cost('build', 18, 10, 'arrow').ap + 1; ok(A('build', 18, 10, 'arrow') && G.turnFloor(18, 10, 1) === true && G.tile(18, 10).b.dir === 1 && G.tile(18, 10).b.fsm.variant === 'arrow_e', '向きを変える');
+  ok(G.ap === ap0 - 1 && MN.entriesFor(18, 10).entries.some((x) => x.id === 'dir'), '向きを変えるのは AP なし・メニューに【向きを変える】');
+  // 5) 決定性(床のワナがあっても同じシードで同じ結果)
+  const runOnce = () => { setup(66, [[10, 3, 'uturn'], [16, 10, 'mochi'], [21, 10, 'arrow']]); G.spawnQueue = ['bug', 'cow', 'chicken', 'beetle', 'bug']; const e0 = Object.assign({}, ev); for (let i = 0; i < 60 * 40 && G.phase === 'night'; i++) G.step(C.simStep); return [G.houseHp, G.kills, G.tamedTotal].concat(['floorPush', 'floorUturn', 'floorStick'].map((k) => (ev[k] || 0) - (e0[k] || 0))).join(','); };
+  const r1 = runOnce(), r2 = runOnce(); ok(r1 === r2, '床のワナの夜は同じシードで同じ結果 ' + r1 + ' / ' + r2);
+  console.log('floor traps ok');
+}
+{
+  // 6) 家畜化の確率(宇宙ニワトリ 25%・宇宙ウシ 15%、サイコロの「家畜の勘」で ×2)
+  const mk = (kind) => ({ kind, d: C.enemies[kind], fsm: new SF.Fsm('enemy', kind), x: 3, y: 7, hp: 5, maxHp: 5 });
+  G.newRun(70); G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+  const rate = (kind, n) => { let t = 0; for (let i = 0; i < n; i++) { const e = mk(kind); G.hurtEnemy(e, 999); if (e.tamed) t++; } return t / n; };
+  const N = 4000, rc = rate('chicken', N), rw = rate('cow', N), rb = rate('bug', 300);
+  ok(Math.abs(rc - C.enemies.chicken.tame) < 0.03 && Math.abs(rw - C.enemies.cow.tame) < 0.03 && rb === 0, '家畜化の確率 ニワトリ ' + rc.toFixed(3) + ' ウシ ' + rw.toFixed(3) + ' バッタ ' + rb);
+  G.tameMult = 2; const rc2 = rate('chicken', N); G.tameMult = 1;
+  ok(Math.abs(rc2 - Math.min(C.livestock.tameMax, C.enemies.chicken.tame * 2)) < 0.03, '家畜の勘で ×2: ' + rc2.toFixed(3));
+  ok(G.barn.chicken > 0 && G.barn.cow > 0 && G.tamedTotal === G.barn.chicken + G.barn.cow, '家畜は小屋に入る ' + JSON.stringify(G.barn));
+  ok(C.dice.bonuses.some((b) => b.tame), 'サイコロの特典「家畜の勘」');
+  ok(!C.wave(2).includes('chicken') && C.wave(3).includes('chicken') && !C.wave(3).includes('cow') && C.wave(4).includes('cow'), 'ニワトリは3日目・ウシは4日目から');
+  // 7) 芝生に放す → 毎朝 卵・牛乳 → ロケットで売れる
+  G.newRun(71); G.phase = 'day'; G.ap = 20; G.barn.chicken = 1; G.barn.cow = 1;
+  const grass = []; for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) if (G.isPasture(x, y)) grass.push([x, y]);
+  ok(grass.length >= 20, '芝生のマス ' + grass.length);
+  const near = grass.filter(([x, y]) => !G.isFar(x, y));
+  ok(near.length >= 2, '母屋の近くにも芝生 ' + JSON.stringify(near));
+  ok(/芝生/.test(G.checkRelease(23, 4, 'chicken') || '') && /選ぶ/.test(G.checkRelease(near[0][0], near[0][1], 'melon') || ''), '芝生じゃないと放せない');
+  const ap0 = G.ap;
+  ok(G.releaseAnimal(near[0][0], near[0][1], 'chicken') && G.releaseAnimal(near[1][0], near[1][1], 'cow') && G.ap === ap0 - 2 && G.animals.length === 2 && G.barn.chicken === 0, '芝生に放す(AP 1ずつ)');
+  ok(/家畜/.test(G.check('till', near[0][0], near[0][1]) || '') && /家畜/.test(G.check('build', near[0][0], near[0][1], 'fence') || ''), '家畜のいるマスは耕せない・建てられない');
+  ok(/小屋/.test(G.checkRelease(near[2] ? near[2][0] : 0, near[2] ? near[2][1] : 0, 'chicken') || ''), '小屋にいない家畜は放せない');
+  ok(MN.entriesFor(near[0][0], near[0][1]).entries.some((x) => x.id === 'stable'), '家畜のメニュー【小屋にもどす】');
+  for (let i = 0; i < 120; i++) frame();
+  G.startNight(); G.skipNight(); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame();
+  ok(G.animals.every((a) => a.fsm.state !== 'sleep'), '朝に起きる');
+  ok(G.phase === 'day' && G.goods.egg === 1 && G.goods.milk === 1, '毎朝 卵1・牛乳1 ' + JSON.stringify(G.goods));
+  ok(!G.checkRocket() || G.storage.length > 0 || !/野菜がない/.test(G.checkRocket()), '卵・牛乳だけでもロケットを出せる: ' + G.checkRocket());
+  const m0 = G.money, val = G.goodsValue();
+  ok(G.launch('near') && G.goodsCount() === 0, '卵・牛乳をロケットに積む');
+  for (let i = 0; i < 400; i++) frame(); // 打ち上げのアニメ
+  G.startNight(); G.skipNight(); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame();
+  ok(G.money - m0 >= val, 'ロケットが帰ると卵・牛乳の売上 (+' + (G.money - m0) + ' ≥ ' + val + ')');
+  ok(G.stableAnimal(near[0][0], near[0][1]) && G.barn.chicken === 1 && !G.animalAt(near[0][0], near[0][1]), '小屋にもどす(AP なし)');
+  ok(SF.validate().length === 0, 'SF.validate() 空');
+  console.log('livestock ok: grass', grass.length, 'goods', JSON.stringify(G.goods));
+}
+// ---- 品種改良(game-breed.js): 収穫で熟練度 → ポイント → 性質と名前が変わる ----
+{
+  const B = SF.breed, BC = C.breed;
+  G.newRun(77); G.phase = 'day';
+  ok(B && B.points('turnip') === 0 && B.st('turnip').xp === 0, '品種改良: 最初はポイント0');
+  // しきい値
+  const st = B.st('corn');
+  st.xp = BC.thresholds[0] - 1; ok(B.earned('corn') === 0, 'しきい値の手前は0');
+  st.xp = BC.thresholds[0]; ok(B.earned('corn') === 1 && B.points('corn') === 1, 'しきい値でポイント1');
+  st.xp = BC.thresholds[2]; ok(B.earned('corn') === 3 && B.next('corn') === BC.thresholds[3], '3つめのしきい値でポイント3・次 ' + B.next('corn'));
+  st.xp = 0;
+  // 本当に収穫して熟練度(育った=1、完熟=1+1)
+  G.ap = 99; A('plant', 23, 4, 'turnip'); A('plant', 24, 4, 'turnip'); A('plant', 23, 5, 'turnip');
+  G.startNight(); G.skipNight(); G.setSpeed(16); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame();
+  A('harvest', 23, 4);
+  ok(B.st('turnip').xp === BC.xpHarvest, '収穫で熟練度+' + BC.xpHarvest + ' (' + B.st('turnip').xp + ') ' + G.toastMsg);
+  ok(G.toastMsg.includes('熟練度+'), '収穫のトーストに熟練度 ' + G.toastMsg);
+  G.startNight(); G.skipNight(); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame();
+  ok(G.tile(24, 4).c.fsm.state === 'ripe', 'ripe');
+  A('harvest', 24, 4); A('harvest', 23, 5);
+  ok(B.st('turnip').xp === BC.xpHarvest * 3 + BC.xpRipe * 2 && B.points('turnip') === 1, '完熟は熟練度+' + (BC.xpHarvest + BC.xpRipe) + ' → しきい値' + BC.thresholds[0] + 'でポイント1 (xp ' + B.st('turnip').xp + ')');
+  ok(G.told.breed, 'はじめてのポイントでメモリが説明');
+  // ポイントを使う(AP は使わない)
+  const ap0 = G.ap, d1 = Object.assign(B.zero(), { size: -1 });
+  ok(B.cost('turnip', d1) === 1 && B.apply('turnip', d1) && B.points('turnip') === 0 && G.ap === ap0, '1ポイントで大きい+1(AP 0)');
+  ok(!B.apply('turnip', Object.assign(B.zero(), { size: -2 })), 'ポイントが足りないと変えられない');
+  ok(!B.apply('turnip', Object.assign(B.zero(), { size: -1 })), '変えるところがない');
+  B.st('turnip').xp = BC.thresholds[3]; // ポイント +3
+  ok(B.points('turnip') === 3 && !B.apply('turnip', Object.assign(B.zero(), { size: -5 })), '3段階より先はだめ');
+  ok(B.cost('turnip', Object.assign(B.zero(), { size: 1 })) === 2, '反対側へ動かすのも1段階1ポイント');
+  // 名前
+  const N = (o) => B.name('turnip', Object.assign(B.zero(), o));
+  const names = [N({}), N({ size: -1 }), N({ size: -2 }), N({ size: -3 }), N({ size: 1 }), N({ weight: 2 }), N({ taste: 2, size: -2 }), N({ size: -1, taste: 3 }), N({ size: -1, taste: 2, weight: -1, astr: 1 }), N({ astr: -3, weight: -2 })];
+  console.log('breed names:', names.join(' / '));
+  ok(names[0] === 'ルナカブ' && names[1] === 'やや大きいルナカブ' && names[2] === '大きいルナカブ' && names[3] === 'とても大きいルナカブ' && names[4] === 'やや小さいルナカブ' && names[5] === '軽いルナカブ', '名前(1つ): ' + names.slice(0, 6));
+  ok(names[6] === '大きくて甘いルナカブ' && names[7] === 'とても甘くてやや大きいルナカブ' && names[8] === '甘くてやや大きいルナカブ' && names[9] === 'とても渋くて重いルナカブ', '名前(2つ、強い順・連用形): ' + names.slice(6));
+  ok(B.name('melon', Object.assign(B.zero(), { taste: -1 })) === 'やや辛いクリスタルメロン', '辛い');
+  // 効果
+  const T = (o) => Object.assign(B.zero(), o);
+  ok(Math.abs(B.priceMult(T({ size: -2 })) - (1 + 2 * BC.effects.size.a.price)) < 1e-9 && B.priceMult(T({ size: 2 })) < 1, '大きいは売値アップ・小さいは売値ダウン');
+  ok(B.days('melon', T({ size: 3 })) < C.crops.melon.days && B.days('turnip', T({ size: 3 })) === 1, '小さいは早く育つ(最低1日): メロン ' + B.days('melon', T({ size: 3 })) + '日');
+  ok(B.smell(T({ taste: 2 })) === 2 * BC.effects.taste.b.smell && B.smell(T({ taste: -1 })) < 0, '甘いはにおう・辛いはにおわない');
+  ok(B.eatMult(T({ weight: -2 })) > 1 && B.load(T({ weight: -2 })) > 1 && B.load(T({ weight: 3 })) < 1, '重い: 食べる時間+・ロケット重い / 軽い: ロケット軽い');
+  ok(B.crow(T({ astr: -3 })) === Infinity && B.crow(T({ astr: -1 })) > 0 && B.crow(T({ astr: 2 })) < 0, '渋い+3はカラスが来ない');
+  ok(B.poorMult(T({ astr: 3 })) > C.poorSoilMult && B.poorMult(T({ astr: 3 })) <= 1, '淡い: 合わない土でも売値が下がりにくい');
+  ok(B.lines(B.mods(T({ size: -1 }))).length === 2 && B.sideLines('weight', 2).every((l) => l.t), '効果の説明');
+  // 植えた時の性質が作物に残る(あとで変えても植わっている作物はそのまま)
+  ok(B.apply('turnip', T({ size: -2, taste: 2 })), '大きい+2・甘い+2');
+  G.ap = 99; A('plant', 23, 4, 'turnip');
+  const c = G.tile(23, 4).c;
+  ok(c.tr && c.tr.size === -2 && c.tr.taste === 2 && G.cropName(c) === '大きくて甘いルナカブ', '植えた作物の名前 ' + G.cropName(c));
+  B.st('turnip').tr.size = 0;
+  ok(c.tr.size === -2, '植えた後に変えても作物の性質はそのまま');
+  const it = { crop: 'turnip', mult: 1, tr: c.tr };
+  ok(G.price(it) === Math.round(C.crops.turnip.price * (1 + G.relics.price) * B.priceMult(c.tr)) && G.price(it) > G.price({ crop: 'turnip', mult: 1 }), '売値に品種改良 ' + G.price(it));
+  const menu = MN.entriesFor(23, 4);
+  ok(menu.title === '大きくて甘いルナカブ' && menu.entries.some((e) => e.id === 'breed') && menu.rows.some((r) => String(r.t).includes('品種')), '作物のメニュー: 名前・品種改良・性質');
+  ok(MN.subEntries('plant', 24, 5)[0].label === B.name('turnip'), 'タネまきのメニューは今の品種の名前');
+  // 小さい: 育つ日数が植えた時に決まる
+  B.st('melon').tr.size = 3; G.seeds.melon = 1; G.tile(25, 8).soil = 3; A('plant', 25, 8, 'melon');
+  ok(G.tile(25, 8).c.need === B.days('melon', B.st('melon').tr) && G.cropDays(G.tile(25, 8).c) < C.crops.melon.days, '小さいメロンは早く育つ ' + G.tile(25, 8).c.need + '日');
+  // ロケット: 軽い野菜はたくさん積める
+  G.storage = []; for (let i = 0; i < 40; i++) G.storage.push({ crop: 'turnip', mult: 1, tr: T({ weight: 3 }) });
+  const ri = G.rocketInfo();
+  ok(ri.items.length > C.rocket.capacity && ri.items.length === Math.floor(C.rocket.capacity / B.load(T({ weight: 3 })) + 1e-6), '軽い野菜はロケットに' + ri.items.length + '個');
+  G.storage = []; for (let i = 0; i < 30; i++) G.storage.push({ crop: 'turnip', mult: 1 });
+  ok(G.rocketInfo().items.length === C.rocket.capacity, 'ふつうの野菜は' + C.rocket.capacity + '個');
+  // 重い作物は食べるのに時間がかかる(夜に確かめる)
+  G.storage = [];
+  const eatAt = (tr) => {
+    G.newRun(78); G.phase = 'day'; G.ap = 99; B.st('turnip').tr = Object.assign(B.zero(), tr); A('plant', 23, 4, 'turnip');
+    G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+    const cr = G.tile(23, 4).c, e = { kind: 'bug', d: C.enemies.bug, fsm: new SF.Fsm('enemy', 'bug'), x: 23.5, y: 4.5, hp: 999, maxHp: 999, wp: 1, mode: 'eating', target: cr, eatT: 0, eats: 0, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 };
+    cr.claimedBy = e; G.enemies.push(e); e.fsm.send('reach');
+    let n = 0; while (n < 60 * 20 && cr.fsm.state !== 'eaten') { G.step(C.simStep); n++; }
+    return n / 60;
+  };
+  const t0 = eatAt({}), t3 = eatAt({ weight: -3 });
+  console.log('eat time normal', t0.toFixed(2), 'heavy+3', t3.toFixed(2));
+  ok(t3 > t0 * 1.5, '重い作物は食べるのに時間がかかる ' + t0.toFixed(2) + ' → ' + t3.toFixed(2));
+  G.newRun(79);
+  ok(B.st('turnip').xp === 0 && B.st('turnip').tr.size === 0, '新しいランでリセット');
+  console.log('breed ok');
 }
 if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.exitCode = 1; }

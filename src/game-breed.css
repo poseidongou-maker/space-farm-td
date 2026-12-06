@@ -1,0 +1,108 @@
+/* 品種改良パネル(src/game-breed.js)。--s / --t / --u / --uf は game.css と同じ */
+
+/* ---- HUD の【品種】ボタン ---- */
+.breedq { pointer-events: auto; position: relative; height: calc(11px * var(--s)); padding: 0 calc(3px * var(--s)); border-radius: 999px; flex: none; margin-left: auto; margin-right: 3px;
+  font: bold calc(5.5px * var(--t))/1 sans-serif; color: #eaffd8; background: linear-gradient(#3c6a34, #24461f); border: 1px solid #8ad070; display: inline-flex; align-items: center; }
+.breedq + .helpq { margin-left: 0; }
+.breedq:hover:not(:disabled) { background: linear-gradient(#4c8a42, #2e5a28); border-color: #b0f090; }
+.breedq.has { background: linear-gradient(#ffd060, #e09a3c); color: var(--ink); border-color: #fff0b0; box-shadow: 0 0 8px #ffd06090; }
+.breedq .bn { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: #ff4a6a; color: #fff; font: bold 11px/15px sans-serif; text-align: center; box-shadow: 0 1px 0 #0006; }
+.breedq.nudge { animation: nudge 1.6s ease-in-out 3; }
+
+/* ---- 重ね板 ---- */
+.brd { position: absolute; inset: 0; z-index: 46; display: flex; align-items: center; justify-content: center; background: radial-gradient(#140a2890, #0a0418e0); animation: fadeIn .2s; }
+.bpanel { width: 92%; max-height: 94%; display: flex; flex-direction: column; background: linear-gradient(#22351e, #16241a 40%, #1e1234); border: 2px solid #9ae07a; border-radius: 12px;
+  box-shadow: 0 12px 40px #000c, inset 0 1px 0 #ffffff20; padding: calc(4px * var(--s)) calc(6px * var(--s)); animation: ctxIn .3s cubic-bezier(.2, 1.4, .5, 1); overflow: hidden; font-size: calc(13px * var(--uf)); }
+.bhead { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid #ffffff20; }
+.bhead .bt { color: #c8ff9a; font-size: calc(16px * var(--uf)); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bhead .bsub { opacity: .75; font-size: calc(11.5px * var(--uf)); flex: 1; min-width: 0; }
+.bhead .x { margin-left: auto; font-size: calc(16px * var(--uf)); padding: 0 10px; }
+.bmain { display: flex; gap: calc(4px * var(--s)); flex: 1; min-height: 0; padding-top: 5px; }
+
+/* 品種の一覧(左) */
+.bside { display: flex; flex-direction: column; gap: 6px; flex: none; width: calc(136px * var(--uf)); min-height: 0; }
+.blist { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 0 1 auto; padding: 4px 0 0 4px; }
+.bcrop { position: relative; display: flex; align-items: center; gap: 5px; text-align: left; padding: 4px 6px; min-height: 40px; }
+.bcrop.on { background: linear-gradient(#6aa850, #3e7032); border-color: #d0ffb0; color: #fff; }
+.bcrop .bcn { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bcrop .bcn b { font-size: calc(12px * var(--uf)); white-space: nowrap; letter-spacing: -.02em; }
+.bcrop .bcn small { margin: 0; font-size: calc(10.5px * var(--uf)); }
+.bcrop .bdot { position: absolute; top: -4px; left: -4px; min-width: 16px; height: 16px; border-radius: 8px; background: #ff4a6a; color: #fff; font: bold 11px/16px sans-serif; text-align: center; animation: nudge 1.6s ease-in-out infinite; }
+.bcrop kbd { position: absolute; bottom: 2px; right: 2px; font-size: .62em; margin: 0; min-width: 0; opacity: .65; }
+.bwrap { display: inline-flex; align-items: flex-end; justify-content: center; flex: none; transform-origin: 50% 85%; transition: transform .25s cubic-bezier(.2, 1.6, .5, 1), filter .25s; }
+.bwrap .spr { width: 100%; height: 100%; }
+.bwrap.bsm { width: calc(12px * var(--t)); height: calc(12px * var(--t)); }
+.bwrap.bbig { width: calc(26px * var(--t)); height: calc(26px * var(--t)); }
+.bxpbar { display: inline-block; width: 100%; max-width: 160px; height: 5px; border-radius: 3px; background: #0008; overflow: hidden; vertical-align: middle; box-shadow: inset 0 0 0 1px #ffffff20; }
+.bxpbar i { display: block; height: 100%; background: linear-gradient(90deg, #8ae060, #ffd060); }
+
+/* 詳しく(右) */
+.bdet { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.btop { display: flex; align-items: center; gap: 10px; }
+.bpic { flex: none; width: calc(30px * var(--t)); height: calc(30px * var(--t)); display: flex; align-items: center; justify-content: center; border-radius: 10px;
+  background: radial-gradient(circle at 50% 70%, #5a3c24, #2a1a10 70%); box-shadow: inset 0 -4px 0 #0005, 0 0 0 1px #ffffff20; }
+.binfo { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.bname { font-size: calc(17px * var(--uf)); color: var(--gold); line-height: 1.25; }
+.bname .old { opacity: .6; font-size: .75em; color: #f2e9ff; }
+.bname .arr { margin: 0 6px; color: #9ae07a; }
+.bxp { font-size: calc(12px * var(--uf)); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bxp .bxpbar { width: calc(80px * var(--u)); }
+.bpts { font-size: calc(13px * var(--uf)); }
+.bpts .pn { color: #ffd060; font-size: 1.3em; }
+.bpts .use { color: #ff9a9a; margin-left: 6px; }
+.bpts.shake { animation: shakeX .3s; }
+
+/* 軸 */
+.baxes { display: flex; flex-direction: column; gap: 3px; }
+.bax { display: grid; grid-template-columns: auto calc(46px * var(--uf)) auto calc(46px * var(--uf)) auto 1fr; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 6px; background: #ffffff08; }
+.bax button { min-width: 38px; min-height: 32px; font-size: calc(14px * var(--uf)); padding: 0 6px; justify-content: center; }
+.bax .bla { text-align: right; opacity: .65; white-space: nowrap; }
+.bax .blb { text-align: left; opacity: .65; white-space: nowrap; }
+.bax .on { opacity: 1; color: var(--gold); font-weight: bold; }
+.bseg { display: inline-flex; gap: 2px; }
+.bseg i { width: calc(12px * var(--u)); height: 14px; border-radius: 3px; background: #0006; box-shadow: inset 0 0 0 1px #ffffff20; position: relative; }
+.bseg i.z { width: 6px; background: #ffffff40; }
+.bseg i.fa { background: linear-gradient(#ffb070, #e0703a); }
+.bseg i.fb { background: linear-gradient(#a0e8ff, #4aa0e0); }
+.bseg i.cur::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -3px; border: 3px solid transparent; border-bottom-color: #fff; } /* 今の性質(決める前) */
+.bseg i.at { box-shadow: inset 0 0 0 1px #fff, 0 0 6px #ffffffa0; }
+.bae { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: calc(11.5px * var(--uf)); min-width: 0; }
+.bae b { color: #f2e9ff; margin-right: 2px; }
+.bae .g { color: var(--good); }
+.bae .b { color: var(--bad); }
+.bae .n, .bsum .n { opacity: .55; }
+.bsum { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 8px; border-radius: 6px; background: #0004; font-size: calc(12px * var(--uf)); }
+.bsum b { color: var(--gold); }
+.bsum small { opacity: .6; margin-left: 2px; }
+.bnav { display: flex; flex-direction: column; gap: 5px; margin-top: auto; }
+.bnav button { font-size: calc(13.5px * var(--uf)); padding: 5px 8px; min-height: 36px; justify-content: center; flex-direction: column; line-height: 1.2; }
+.bnav button small { display: block; margin: 0; font-size: .8em; opacity: .85; }
+.bnav .bok:not(:disabled) { background: linear-gradient(#ffc060, #e09a3c); color: var(--ink); border-color: #ffe0a0; animation: nudge 2.2s ease-in-out infinite; }
+
+/* タネまきの帯の【品種改良】 */
+#sub button.brdbtn { background: linear-gradient(#3c6a34, #24461f); border-color: #8ad070; }
+
+/* ---- スマホ(横持ち) ---- */
+.mob .breedq { height: 30px; margin-top: 4px; font-size: 13px; padding: 0 8px; }
+.mob .breedq::after { content: ''; position: absolute; inset: -7px -3px; }
+.mob .bpanel { width: 98%; max-height: 98%; padding: 4px 6px; font-size: 13px; }
+.mob .bhead .bsub { display: none; }
+.mob .bhead .x { min-width: 40px; min-height: 38px; font-size: 18px; }
+.mob .bside { width: 150px; }
+.mob .bcrop .bcn b { font-size: 12px; }
+.mob .bwrap.bsm { width: 24px; height: 24px; }
+.mob .bcrop .bcn small { font-size: 11px; }
+.mob .bcrop { min-height: 44px; }
+.mob .bcrop kbd { display: none; }
+.mob .bname { font-size: 15px; }
+.mob .bxp .hint { display: none; }
+.mob .bpic { width: 52px; height: 52px; }
+.mob .bwrap.bbig { width: 44px; height: 44px; }
+
+.mob .bax { grid-template-columns: 44px 44px auto 44px 44px 1fr; gap: 3px; }
+.mob .bax button { min-width: 44px; min-height: 40px; font-size: 16px; }
+.mob .bax .bla, .mob .bax .blb { font-size: 12.5px; }
+.mob .bseg i { width: 11px; }
+.mob .bae { font-size: 12px; }
+.mob .bsum { font-size: 12.5px; }
+.mob .bnav button { min-height: 44px; font-size: 14.5px; }

@@ -2,6 +2,7 @@ import sys, json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 from lib import *; from chars import *; from world import *; from objs import *; from autotile import autotile_sets
+from critters import critter_enemy_sprite, stuck_seq, floor_sprites, heart_fx
 
 OUT = os.path.join(ROOT, 'data', 'sprites.js')
 sprites = {}
@@ -25,9 +26,17 @@ add('clone', 'クローンロボ', (16, 16), robot_sprite(True), {'o': '#e8be4e'
 add('guide', 'メモリ(解説ロボ)', (16, 16), guide_sprite())
 for k, lab in (('turnip', 'ルナカブ'), ('corn', 'スターコーン'), ('tomato', 'ネビュラトマト'), ('melon', 'クリスタルメロン')):
     add(k, lab, (16, 16), crop_sprite(k))
+def _with_stuck(k):
+    # トリモチでジタバタ(enemy.stuck)。カラスは地面にいる時の絵で
+    fr = enemy_sprite(k)
+    fr['stuck'] = (12, True, stuck_seq(fr['eat' if k == 'crow' else 'walk'][2], big=(k == 'queen')))
+    return fr
 for k, lab in (('bug', 'スペースバッタ'), ('beetle', '甲殻ビートル'), ('crow', 'メテオカラス')):
-    add(k, lab, (16, 16), enemy_sprite(k))
-add('queen', '女王イナゴ(ボス)', (32, 32), enemy_sprite('queen'))
+    add(k, lab, (16, 16), _with_stuck(k))
+add('queen', '女王イナゴ(ボス)', (32, 32), _with_stuck('queen'))
+# 宇宙ニワトリ・宇宙ウシ(敵: walk/eat/hit/die/stuck、家畜: idle/graze/stroll/sleep/happy/lay)。tools/sprite-gen/critters.py
+add('chicken', '宇宙ニワトリ(敵 / 家畜)', (16, 16), critter_enemy_sprite('chicken'))
+add('cow', '宇宙ウシ(敵 / 家畜)', (16, 16), critter_enemy_sprite('cow'))
 for k, lab in (('sprinkler', 'ジョウロ砲'), ('scarecrow', 'かかし灯台'), ('tractor', 'トラクター砲')):
     add(k, lab, (16, 16), trap_sprite(k))
 add('rocket', '出荷ロケット', (16, 32), rocket_sprite())
@@ -46,7 +55,19 @@ _pr = props_sprites()
 add('pole', '電柱', (16, 16), _pr['pole'])
 add('generator', '燃料発電機', (16, 16), _pr['generator'])
 add('pipe', '水道管', (16, 16), _pr['pipe'])
+for k, an in floor_sprites().items():   # 床のワナ: 1マス矢印(4方向)・Uターン矢印・トリモチ
+    add(k, {'uturn': 'Uターン矢印', 'mochi': 'トリモチ'}[k] if k in ('uturn', 'mochi') else '1マス矢印(' + {'n': '上', 'e': '右', 's': '下', 'w': '左'}[k[-1]] + ')', (16, 16), an)
+add('fx_heart', 'ハート(家畜になった)', (16, 16), {'pop': (12, False, heart_fx())})
 add('fence', '柵(オートタイル: m<となりN1+E2+S4+W8>s<こわれ具合0〜2>)', (16, 16), fence_sprites())
+ICONS.update({
+ 'egg':     ["..ww..", ".wwwu.", "whwwwu", "wwwwwu", "wwwwuu", ".uuuu."],
+ 'milk':    [".gggg.", "..wl..", ".wwwl.", ".wllw.", ".wwwl.", ".llll."],
+ 'chicken': ["..r...", ".wwk..", ".wwwyy", "wwwww.", "wuuuw.", "..o.o."],
+ 'cow':     ["u...u.", "wwwwQw", "wQwwwp", "wwwQw.", "w.w.w.", "K.K.K."],
+ 'arrow':   ["..y...", ".yyy..", "yyyyy.", "..y...", "..y...", "..y..."],
+ 'uturn':   [".fff..", "f...f.", "f..fff", "f...f.", "f.....", "f....."],
+ 'mochi':   ["......", ".wwww.", "wwhwwu", "wwwwpu", ".uuuu.", "......"],
+})
 add('icons', 'UIアイコン', (8, 8), icon_sprite())
 
 J = lambda v: json.dumps(v, ensure_ascii=False)

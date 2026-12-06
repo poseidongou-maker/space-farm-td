@@ -88,6 +88,7 @@
     const b = { type, x, y, cd: 0, connected: false, shut: false, lv: 1, kills: 0, invested: d.cost, priority: C.defaultPriority, dmgDone: 0, preset: true };
     if (d.kind === 'fence') b.hp = b.maxHp = d.hp;
     if (d.kind === 'trap') b.fsm = new SF.Fsm('trap', type);
+    else if (d.kind === 'floor') G.initFloor(b);
     else if (d.kind === 'facility') { b.fsm = new SF.Fsm('facility', type); if (type !== 'filter') b.fsm.send('start'); }
     t.b = b;
     G.updateWires();
@@ -143,7 +144,11 @@
   G.powerCap = () => C.housePowerCap + G.count('battery') * C.buildings.battery.cap;
   G.isBossDay = () => G.day % C.bossEvery === 0;
   G.season = () => Math.floor((G.day - 1) / C.bossEvery) + 1;
-  G.price = (item) => Math.round(C.crops[item.crop].price * item.mult * (1 + G.relics.price));
+  // 品種改良(src/game-breed.js)。無くても動くように。tr = 植えた時の性質
+  const BR = () => SF.breed;
+  G.price = (item) => Math.round(C.crops[item.crop].price * item.mult * (1 + G.relics.price) * (item.tr && BR() ? BR().priceMult(item.tr) : 1));
+  G.cropName = (c) => (BR() ? BR().cropName(c) : C.crops[c.crop].name);
+  G.cropDays = (c) => c.need || C.crops[c.crop].days; // 育つ日数(品種改良の「小さい」で短くなる。植えた時に決まる)
   // 母屋・ロケット・複製機(固定の施設)のマス
   G.fixedAt = function (x, y) {
     if (x >= C.house.x && x < C.house.x + 2 && y >= C.house.y && y < C.house.y + 2) return 'house';
@@ -308,7 +313,7 @@
     // ロケット帰還
     const rk = G.rocket;
     if (rk.fsm.state === 'away' && --rk.daysLeft <= 0) {
-      const sum = rk.cargo.reduce((a, it) => a + Math.round(G.price(it) * rk.market.mult), 0);
+      const sum = rk.cargo.reduce((a, it) => a + Math.round(G.price(it) * rk.market.mult), 0) + (G.goodsSale ? G.goodsSale(rk) : 0); // 卵・牛乳も(src/game-critters.js)
       G.money += sum; G.totalSales += sum; rk.cargo = []; rk.fsm.send('return');
       lines.push(`ロケットが${rk.market.name}から帰還!売上 ${sum}C`);
       G.sfx('rocket_land'); G.emit('rocketLand', { amount: sum });
@@ -367,11 +372,11 @@
 
   // 作物: 経過日数 → 目標の段階まで grow を送る
   G.syncCrop = function (c) {
-    const n = C.crops[c.crop].days;
+    const n = G.cropDays(c);
     const target = c.days === 0 ? 'seed' : c.days < n ? 'sprout' : c.days === n ? 'grown' : 'ripe';
     for (let i = 0; i < 4 && c.fsm.state !== target; i++) if (!c.fsm.send('grow')) break;
   };
-  G.cropValue = (c) => C.crops[c.crop].price * (c.fsm.state === 'ripe' ? 1.2 : c.fsm.state === 'grown' ? 1 : c.fsm.state === 'sprout' ? 0.7 : 0.4);
+  G.cropValue = (c) => C.crops[c.crop].price * (c.tr && BR() ? BR().priceMult(c.tr) : 1) * (c.fsm.state === 'ripe' ? 1.2 : c.fsm.state === 'grown' ? 1 : c.fsm.state === 'sprout' ? 0.7 : 0.4);
 
   // ---- チュートリアル(1日目) ----
   // 手順・ハイライト・進み方は src/game-help.js(SF.tut)。ここは「チュートリアルが動いていない時」の1日目のあいさつだけ。
@@ -393,6 +398,7 @@
     if (t.type === 'house') return 'そこは母屋の敷地だメモ。';
     if (t.b) return 'そこには' + C.buildings[t.b.type].name + 'があるメモ。';
     if (t.c) return 'そこには作物が植わっているメモ。';
+    if (t.a) return 'そこには家畜(' + C.livestock.kinds[t.a.kind].name + ')がいるメモ。';
     return null;
   }
   // 行動に必要なもの(表示用)。{ ap, money, fert, seed }
@@ -436,10 +442,11 @@
       case 'harvest': {
         if (!t || !t.c) return '作物がないメモ。';
         const s = t.c.fsm.state;
-        if (s !== 'grown' && s !== 'ripe') return 'まだ育っていないメモ(あと' + Math.max(1, C.crops[t.c.crop].days - t.c.days) + '日)。';
+        if (s !== 'grown' && s !== 'ripe') return 'まだ育っていないメモ(あと' + Math.max(1, G.cropDays(t.c) - t.c.days) + '日)。';
         return null;
       }
       case 'build': {
+        if (C.buildings[arg] && C.buildings[arg].kind === 'floor') return G.floorCheck(t, arg); // 床のワナは道の上だけ(src/game-critters.js)
         const f = freeTile(t); if (f) return f;
         if (t.soil > 0) return '畑の上には建てられないメモ。耕していない荒れ地に建てるメモ。';
         const d = C.buildings[arg]; if (!d) return '建てる物を選ぶメモ。';
@@ -486,6 +493,7 @@
       case 'plant': {
         G.seeds[arg]--; G.planted++;
         t.c = { crop: arg, x, y, fsm: new SF.Fsm('crop', arg), days: 0, soilAtPlant: t.soil, thirsty: false, dry: !G.watered(x, y) };
+        if (BR()) { t.c.tr = BR().traits(arg); t.c.need = BR().days(arg, t.c.tr); } // 品種改良: 今の性質で育つ
         job.sfx = 'plant';
         if (t.c.dry) G.explain('water', 'そのマスは水が届かないメモ!作物はろ過装置か【パイプ】(' + C.buildings.pipe.cost + 'C)から' + R.waterReach + 'マス以内じゃないと育たないメモ。');
         break;
@@ -493,12 +501,13 @@
       case 'harvest': {
         const c = t.c, ripe = c.fsm.state === 'ripe', cd = C.crops[c.crop];
         c.fsm.send('harvest');
-        G.storage.push({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : C.poorSoilMult });
+        G.storage.push({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : BR() ? BR().poorMult(c.tr) : C.poorSoilMult, tr: c.tr });
+        const xp = BR() ? BR().onHarvest(c.crop, ripe, x, y) : 0; // 品種改良の熟練度
         const back = (C.harvestSeeds || 0) + (ripe ? cd.ripeSeeds : 0); // 収穫でタネが戻る(完熟ならさらに +ripeSeeds)
         G.seeds[c.crop] += back;
         t.c = null; t.soil = Math.max(C.harvestSoilMin, t.soil - 1);
         job.sfx = ripe ? 'harvest_ripe' : 'harvest'; job.crop = c.crop; job.ripe = ripe;
-        G.toast(cd.name + 'を収穫!' + (back ? ' タネ+' + back + (ripe ? '(完熟)' : '') : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質70%)' : ''));
+        if (!(G.toastT > 2.9 && String(G.toastMsg).includes('品種改良ポイント'))) G.toast(G.cropName(c) + 'を収穫!' + (back ? ' タネ+' + back + (ripe ? '(完熟)' : '') : '') + (xp ? ' 熟練度+' + xp : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質' + Math.round((BR() ? BR().poorMult(c.tr) : C.poorSoilMult) * 100) + '%)' : ''));
         break;
       }
       case 'build': {
@@ -506,6 +515,7 @@
         G.money -= d.cost;
         const b = { type: arg, x, y, cd: 0, connected: false, shut: false, lv: 1, kills: 0, invested: d.cost, priority: C.defaultPriority, dmgDone: 0 };
         if (d.kind === 'trap') b.fsm = new SF.Fsm('trap', arg);
+        else if (d.kind === 'floor') G.initFloor(b);
         else if (d.kind === 'facility') { b.fsm = new SF.Fsm('facility', arg); if (arg !== 'filter') b.fsm.send('start'); }
         else if (d.kind === 'fence') b.hp = b.maxHp = d.hp;
         t.b = b;
@@ -514,6 +524,7 @@
         job.sfx = 'build'; job.b = b;
         if (d.kind === 'trap' && !b.connected) G.toast(d.name + 'は電線が届いていないメモ!電源か電柱の4マス以内に置くメモ。', 'warn');
         else if (d.kind === 'trap' && G.nightDemand() > G.power) G.toast(`${d.name}を建てたメモ。でも今夜の電力${Math.floor(G.power)} < ワナが使う${G.nightDemand()}。足りない分のワナは夜に止まるメモ!【ソーラー発電所】を増やすメモ。`, 'warn');
+        else if (d.kind === 'floor') G.toast(G.floorMsg(b));
         else if (d.kind === 'fence') G.toast('柵を建てたメモ。歩く敵はここを通れないメモ(耐久' + d.hp + ')。');
         else if (d.kind === 'pipe' && !b.connected) G.toast('パイプがろ過装置につながっていないメモ!ろ過装置か他のパイプの' + R.pipeLink + 'マス以内に置くメモ。', 'warn');
         else G.toast(d.name + 'を建てたメモ。' + (arg === 'filter' ? '明日の朝から浄水を作るメモ。' : arg === 'solar' ? '明日の朝から発電するメモ。' : ''));
@@ -568,13 +579,15 @@
     G.money -= C.fertPrice; G.fert++; G.toast('肥料を買ったメモ(' + C.fertPrice + 'C)。'); G.sfx('coin');
   };
   G.rocketInfo = function () {
-    const items = G.storage.slice().sort((a, b) => G.price(b) - G.price(a)).slice(0, C.rocket.capacity);
+    // 積めるのは重さの合計 capacity まで(ふつうの野菜は1。品種改良の「重い/軽い」で変わる)。高い順に、入る物を積む
+    const items = []; let w = 0;
+    for (const it of G.storage.slice().sort((a, b) => G.price(b) - G.price(a))) { const l = it.tr && BR() ? BR().load(it.tr) : 1; if (w + l > C.rocket.capacity + 1e-6) continue; w += l; items.push(it); }
     return { items, value: items.reduce((a, it) => a + G.price(it), 0) };
   };
   G.checkRocket = function () {
     if (G.phase !== 'day') return '今は昼じゃないメモ。';
     if (G.rocket.fsm.state !== 'idle') return 'ロケットは今いないメモ(あと' + G.rocket.daysLeft + '日)。';
-    if (!G.storage.length) return '倉庫に野菜がないメモ。先に【収穫】メモ。';
+    if (!G.storage.length && !(G.goodsCount && G.goodsCount())) return '倉庫に野菜がないメモ。先に【収穫】メモ。';
     if (G.fuel < C.rocket.fuel) return '燃料が足りないメモ(' + C.rocket.fuel + '必要)。【精製】で野菜を燃料にできるメモ。';
     return needAp();
   };
@@ -585,10 +598,12 @@
     for (const it of items) G.storage.splice(G.storage.indexOf(it), 1);
     G.ap--; G.fuel -= C.rocket.fuel;
     G.rocket.cargo = items; G.rocket.market = m; G.rocket.daysLeft = m.days;
+    const gt = G.goodsText ? G.goodsText() : '', gv = G.goodsValue ? G.goodsValue() : 0; // 卵・牛乳(冷蔵コンテナ。積める数は減らない)
+    G.rocket.goods = G.loadGoods ? G.loadGoods() : null;
     G.rocket.fsm.send('launch');
     G.sfx('rocket_launch'); G.emit('rocketLaunch');
     G.sendRobot(C.rocketPad.x, C.rocketPad.y + 2, { tool: 'rocket' });
-    G.say(`野菜${items.length}個を${m.name}へ発射メモ!${m.days}日後に約${Math.round(value * m.mult)}Cになって帰ってくるメモ。`);
+    G.say(`野菜${items.length}個${gt ? '・' + gt : ''}を${m.name}へ発射メモ!${m.days}日後に約${Math.round((value + gv) * m.mult)}Cになって帰ってくるメモ。`);
     return true;
   };
   G.checkRefine = function () {
@@ -757,7 +772,7 @@
     if (G.speed < 8 || real >= 20 || flipped) G.floatText(String(real), e.x, e.y - 0.8, flipped ? '#ff9040' : real >= 20 ? '#ffb040' : '#ffe28a', real >= 20 || flipped);
     G.emit('hit', { e, dmg: real });
     if (e.hp <= 0) {
-      e.fsm.send('kill');
+      if (!(G.tryTame && G.tryTame(e))) e.fsm.send('kill'); // 宇宙ニワトリ・ウシは確率で家畜になる(src/game-critters.js)
       if (e.target && e.target.claimedBy === e) e.target.claimedBy = null;
       const reward = Math.round(e.d.reward * (G.rewardMult || 1)); // サイコロで「多い」夜は賞金も増える
       G.money += reward; G.kills++; G.nightKills++;
@@ -807,7 +822,7 @@
     let best = null, bv = -1;
     for (const c of G.crops()) {
       if (!cropOk(c)) continue;
-      const d = dist(x, y, c.x + 0.5, c.y + 0.5); if (d > maxD) continue;
+      const d = dist(x, y, c.x + 0.5, c.y + 0.5); if (d > maxD + (c.tr && BR() ? BR().smell(c.tr) : 0)) continue; // 品種改良: 甘い・大きいは遠くからにおう
       const v = G.cropValue(c) - d * 0.01;
       if (v > bv) { bv = v; best = c; }
     }
@@ -818,7 +833,8 @@
     let best = null, bs = Infinity;
     for (const c of G.crops()) {
       if (!cropOk(c)) continue;
-      const s = G.coverage(c.x, c.y) * 1000 + dist(x, y, c.x + 0.5, c.y + 0.5);
+      const cr = c.tr && BR() ? BR().crow(c.tr) : 0; if (cr === Infinity) continue; // 品種改良: 渋い作物はカラスがきらう
+      const s = (G.coverage(c.x, c.y) + cr) * 1000 + dist(x, y, c.x + 0.5, c.y + 0.5);
       if (s < bs) { bs = s; best = c; }
     }
     return best;
@@ -917,6 +933,7 @@
       if (e.flipT <= 0) { e.flipT = 0; e.flipCd = C.beetleFlip.cooldown; e.fsm.send('recover'); }
       return;
     }
+    if (G.floorStep && G.floorStep(e, dt)) return; // 床のワナ: トリモチでジタバタ・押し戻し・Uターン(src/game-critters.js)
     if (e.kind === 'queen' && (G.roarT -= dt) <= 0) { G.roarT = 6 + (G.nightT * 7.3) % 4; G.sfx('boss_roar'); }
     // 柵をかじっている
     if (e.mode === 'chew') {
@@ -936,9 +953,9 @@
       if (e.mode === 'eating') {
         const c = e.target;
         if (!c || c.fsm.state === 'eaten' || c.fsm.state === 'picked' || !G.tile(c.x, c.y).c) { e.fsm.send('full'); e.mode = e.d.fly ? 'fly' : 'back'; e.target = null; return; }
-        if (e.eatT >= C.eatTime) {
+        if (e.eatT >= C.eatTime * (c.tr && BR() ? BR().eatMult(c.tr) : 1)) { // 品種改良: 重いと食べるのに時間がかかる
           c.fsm.send('eat'); G.fxAt('fx.poison', c.x, c.y); e.eats++;
-          G.floatText(C.crops[c.crop].name + 'が食べられた!', c.x + 0.5, c.y - 0.3, '#ff8a8a');
+          G.floatText(G.cropName(c) + 'が食べられた!', c.x + 0.5, c.y - 0.3, '#ff8a8a');
           G.sfx('enemy_eat', panX(c.x)); G.emit('eaten', { c });
           e.fsm.send('full'); e.target = null; e.mode = e.d.fly ? 'fly' : 'back';
         }
@@ -1129,6 +1146,7 @@
     for (const row of G.tiles) for (const t of row) if (t.c) { tickFsm(t.c.fsm, dt); if (t.c.fsm.state === 'picked') t.c = null; }
     if (G.houseHitT > 0) G.houseHitT -= dt;
     for (const r of G.robots) updateRobot(r, dt);
+    if (G.critterTick) G.critterTick(dt); // 家畜(src/game-critters.js)
     if (G.phase !== 'night') return;
     // 夜
     G.nightT += dt;

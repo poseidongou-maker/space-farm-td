@@ -53,9 +53,21 @@ def melon(c, sway, ripe=False, m=True):
 
 CROPS = {'turnip': turnip, 'corn': corn, 'tomato': tomato, 'melon': melon}
 
-def plant(f, sway, ripe=False, sx=1.0, sy=1.0):
+def bend(cv, lean, pivot):
+    """wind bend: rows above `pivot` slide sideways, more toward the top (lean = px at row 0)"""
+    c = Cv(cv.w, cv.h)
+    for y in range(cv.h):
+        o = round(lean * (pivot - y) / pivot) if y < pivot else 0
+        for x in range(cv.w):
+            if cv.g[y][x] != '.': c.px(x + o, y, cv.g[y][x])
+    return c
+
+PIVOT = {'turnip': 9, 'corn': 14, 'tomato': 14, 'melon': 12}
+
+def plant(f, sway, ripe=False, sx=1.0, sy=1.0, lean=0, pivot=14):
     p = f(Cv(), sway, ripe, m=False)
     if sx != 1 or sy != 1: p = scale(p, sx, sy, 8, 14)
+    if lean: p = bend(p, lean, pivot)
     c = mound(Cv()).over(p)
     return c.outline()
 
@@ -63,20 +75,37 @@ ORBIT = [(3, 3), (8, 1), (13, 3), (14, 8), (12, 12), (4, 12), (2, 8), (3, 5)]
 
 def crop_sprite(kind):
     f = CROPS[kind]; fr = {}
+    # seed: soil breathes, the seed swells, a shoot tip peeks out and wiggles, then tucks back (8 @6)
     sd = []
-    for i in range(4):
-        c = mound(Cv()); c.ell(8, 12.5 - (i == 2) * .5, 1.4, 1, 'u', shade='U')
-        if i == 1: c.px(8, 11, 'e')
-        if i == 2: c.px(8, 10, 'e'); c.px(9, 10, 'n')
+    sw_ = [1, 1.08, 1.1, 1.1, 1.1, 1.08, 1, .95]
+    for i in range(8):
+        c = mound(Cv()); c.ell(8, 12.5 - (2 <= i <= 5) * .5, 1.4 + (sw_[i] - 1) * 1.5, sw_[i], 'u', shade='U')
+        if i == 1: c.px(8, 11, 'U')
+        if i == 2: c.px(8, 11, 'e')
+        if i == 3: c.px(8, 10, 'e'); c.px(9, 10, 'n')
+        if i == 4: c.px(8, 10, 'e'); c.px(7, 9, 'n'); c.px(9, 10, 'n')
+        if i == 5: c.px(8, 10, 'e'); c.px(7, 10, 'n')
+        if i == 6: c.px(8, 11, 'e')
+        if i == 7: c.px(6, 14, 'B'); c.px(10, 14, 'B')
         sd.append(c.outline())
-    fr['seed'] = (3, True, sd)
+    fr['seed'] = (6, True, sd)
+    # sprout: two leaves sway with the stem tip leading and leaves lagging (8 @6)
     sp = []
-    for sw in (0, 1, 0, -1):
+    SW = [0, .5, 1, 1, .5, -.5, -1, -1]
+    LG = [-1, -.5, 0, .5, 1, .5, 0, -.5]          # leaves lag the stem
+    for i in range(8):
         c = mound(Cv()); c.rect(8, 9, 1, 4, 'n')
-        c.ell(6 + sw * .5, 9 - sw * .5, 1.8, 1.1, 'e', shade='n'); c.ell(10.5 + sw * .5, 8 + sw * .5, 1.8, 1.1, 'e', shade='n')
+        s_, l_ = SW[i], LG[i]
+        c.ell(6 + l_ * .7, 9 - l_ * .5, 1.8, 1.1, 'e', shade='n'); c.ell(10.5 + l_ * .7, 8 + l_ * .5, 1.8, 1.1, 'e', shade='n')
+        c.px(8 + s_, 8, 'n'); c.px(8 + s_ * 1.5, 7, 'e')     # the growing tip leads the sway
         sp.append(c.outline())
-    fr['sprout'] = (3, True, sp)
-    fr['grown'] = (4, True, [plant(f, s) for s in (0, 1, 0, -1)])
+    fr['sprout'] = (6, True, sp)
+    # grown: smooth sway through in-betweens, slight stretch as it swings back (8 @8)
+    # leaves (sway) lead, the stalk bends after them (lean, lagging 2 frames) -> 8 distinct in-betweens
+    gs = [0, 1, 1, 1, 0, -1, -1, -1]
+    gl = [-2, -1, 0, 1, 2, 1, 0, -1]
+    amp = 1
+    fr['grown'] = (8, True, [plant(f, gs[i], lean=gl[i] * amp, pivot=PIVOT[kind]) for i in range(8)])
     # ripe: pop (stretch / squash / settle), then sway, with a sparkle orbiting
     rp = []
     sq = [(.9, 1.15), (1.12, .9), (1, 1), (1, 1), (1, 1), (1, 1), (1, 1), (1, 1)]
@@ -88,9 +117,11 @@ def crop_sprite(kind):
         px, py = ORBIT[(i + 4) % 8]; c.px(px, py, 'h')
         rp.append(c)
     fr['ripe'] = (6, True, rp)
-    # eaten: bites with chunks flying, stump, crumbs settle (6 @10)
+    # eaten: tug (anticipation) -> bites with chunks flying -> stalk snaps -> stump, crumbs settle (8 @13)
     e = []
     base = f(Cv(), 0)
+    t0 = mound(Cv()).over(scale(f(Cv(), -1, m=False), 1.06, .9, 8, 14)).outline()
+    dots(t0, [(13, 4, 'w'), (14, 6, 'w')], None); e.append(t0)
     b1 = base.copy(); b1.erase_circle(12, 5, 3); mound(b1); b1.outline()
     dots(b1, [(14, 2, 'e'), (15, 4, 'n'), (13, 1, 'w')], None); e.append(b1)
     b2 = base.copy(); b2.erase_circle(12, 5, 4); b2.erase_circle(4, 6, 3.5); mound(b2); b2.outline()
@@ -98,10 +129,15 @@ def crop_sprite(kind):
     b3 = base.copy(); b3.erase_circle(12, 5, 4); b3.erase_circle(4, 6, 3.5); b3.erase_circle(8, 3, 3.5); mound(b3); b3.outline()
     dots(b3, [(0, 0, 'e'), (15, 0, 'n'), (1, 5, 'n'), (14, 7, 'e'), (7, 0, 'u')], None); e.append(b3)
     st = mound(Cv()); st.rect(7, 10, 3, 3, 'N'); st.px(7, 9, 'N'); st.px(9, 9, 'n'); st.outline()
+    # snap: the bitten remains collapse
+    rem = f(Cv(), 0, m=False); rem.erase_circle(12, 5, 4); rem.erase_circle(4, 6, 3.5); rem.erase_circle(8, 3, 3.5)
+    rem = scale(rem, 1.15, .55, 8, 13)      # what is left slumps onto the stump
+    sn = mound(Cv()).over(rem).over(st).outline()
+    dots(sn, [(1, 3, 'e'), (14, 2, 'n'), (2, 7, 'u'), (15, 8, 'e')], None); e.append(sn)
     s1 = st.copy(); dots(s1, [(1, 4, 'e'), (14, 3, 'n'), (3, 9, 'e'), (13, 8, 'u')], None); e.append(s1)
     s2 = st.copy(); dots(s2, [(2, 10, 'e'), (13, 12, 'n'), (3, 13, 'e'), (12, 11, 'u')], None); e.append(s2)
     s3 = st.copy(); dots(s3, [(3, 15, 'e'), (13, 14, 'e'), (12, 15, 'n')], None); e.append(s3)
-    fr['eaten'] = (10, False, e)
+    fr['eaten'] = (13, False, e)
     return fr
 
 # ---------------- enemies ----------------
@@ -165,7 +201,7 @@ def beetle(leg=0, dy=0, chomp=0, stomp=False):
         dots(c, [(0, 15, 'U'), (1, 14, 'u'), (13, 15, 'U'), (14, 14, 'u')], None)
     return c
 
-def crow(wing=0, mode='fly', peck=0, by=7):
+def crow(wing=0, mode='fly', peck=0, by=7, tail=0, blink=False):
     c = Cv()
     if mode == 'fly':
         c.ell(7.5, by, 4.2, 2.4, 'X', shade='K', hi='x')
@@ -183,11 +219,12 @@ def crow(wing=0, mode='fly', peck=0, by=7):
     else:
         by = 10
         c.ell(7, by, 4.2, 2.6, 'X', shade='K', hi='x')
-        c.line(3, by - 1, 1, by - 3, 'X'); c.px(0, by - 4, 'K')
-        hx, hy = (11.5, by - 2.5) if not peck else (12.5, by)
+        c.line(3, by - 1, 1, by - 3 + tail, 'X'); c.px(0, by - 4 + tail * 2, 'K')
+        hx, hy = [(11.5, by - 2.5), (12.5, by), (12.2, by - 1.3)][peck]
         c.ell(hx, hy, 2.2, 2, 'X', hi='x')
-        c.px(int(hx), int(hy) - 1, 'h')
-        if peck: c.rect(14, by + 1, 2, 1, 'f'); c.px(15, by + 2, 'O')
+        c.px(int(hx), int(hy) - 1, 'K' if blink else 'h')
+        if peck == 1: c.rect(14, by + 1, 2, 1, 'f'); c.px(15, by + 2, 'O')
+        elif peck == 2: c.rect(14, by - 1, 2, 1, 'f'); c.px(14, by, 'O')
         else: c.rect(14, by - 3, 2, 1, 'f'); c.px(14, by - 2, 'O')
         c.line(5, by - 1, 9, by - 1, 'K')
         c.px(6, 13, 'f'); c.px(6, 14, 'f'); c.px(8, 13, 'f'); c.px(8, 14, 'f')
@@ -202,7 +239,7 @@ def queen(leg=0, dy=0, chomp=0, wing=0, eye=0):
     c.rect(8, 23 + y, 13, 1, 'e')
     # royal wings: raised translucent membrane, flutter by `wing`
     wl = Cv(32, 32)
-    wh = [0, 4, 7, 3][wing % 4]
+    wh = [0, 2, 5, 7, 6, 4, 2, 1][wing % 8]
     for k, (col, sh, off) in enumerate((('V', 'V', 2), ('v', 'V', 0))):
         rx, ry = 18, 15 + y
         tx, ty = 3 + off, 15 + y - wh - off
@@ -257,37 +294,58 @@ def die_seq(base, n_puff=4, big=False):
 def enemy_sprite(kind):
     fr = {}
     if kind == 'bug':
-        walk = [bug(4, 1), bug(0, -2, wing=1, air=True), bug(0, -4, wing=2, air=True), bug(0, -4, wing=1, air=True),
-                bug(0, -2, wing=3, air=True), scale(bug(0, 0), 1.12, .88)]
-        for i in (1, 2, 3, 4): walk[i] = shadow(walk[i], 4, 7)
-        dots(walk[5], [(1, 15, 'U'), (13, 15, 'U')], None)
-        eat = [bug(0, 1, 0), bug(0, 1, 1), bug(0, 0, 0), bug(0, 1, 1)]
-        dots(eat[1], [(15, 13, 'e'), (14, 14, 'n')], None)
-        dots(eat[3], [(15, 12, 'n'), (15, 14, 'e'), (13, 15, 'e')], None)
-        base = bug(0); fps = 10; efps = 8
+        # hop: crouch -> launch -> apex flutter -> descend -> land squash -> settle (8 @13)
+        walk = [bug(4, 1), bug(0, -2, wing=1, air=True), bug(0, -4, wing=2, air=True), bug(0, -4, wing=3, air=True),
+                bug(0, -3, wing=2, air=True), bug(0, -1, wing=1, air=True), scale(bug(0, 0), 1.12, .88), bug(2, 0)]
+        for i in (1, 2, 3, 4, 5): walk[i] = shadow(walk[i], 4 + (i in (2, 3, 4)), 7 - 2 * (i in (2, 3, 4)))
+        dots(walk[6], [(1, 15, 'U'), (13, 15, 'U')], None)
+        dots(walk[7], [(0, 14, 'U'), (14, 14, 'U')], None)
+        # eat: head dips and chomps, antennae twitch, crumbs fly and fall (8 @14)
+        eq = [(0, 0, 0), (0, 1, 0), (0, 1, 1), (2, 1, 1), (2, 1, 0), (2, 0, 0), (0, 1, 1), (2, 0, 1)]
+        eat = [bug(l, d, ch) for (l, d, ch) in eq]
+        crumbs = [[], [], [(15, 12, 'e')], [(15, 11, 'n'), (14, 14, 'e')], [(15, 13, 'n'), (14, 15, 'e')], [(15, 15, 'n')],
+                  [(15, 12, 'e'), (13, 15, 'e')], [(15, 13, 'e')]]
+        for c_, cr in zip(eat, crumbs): dots(c_, cr, None)
+        base = bug(0); fps = 13; efps = 14
     elif kind == 'beetle':
-        walk = [beetle(0, 1, stomp=True), beetle(1), beetle(1, -1), beetle(2, 1, stomp=True), beetle(3), beetle(3, -1)]
-        walk[0] = scale(walk[0], 1.08, .94); walk[3] = scale(walk[3], 1.08, .94)
-        eat = [beetle(0, 0, 0), beetle(0, 1, 1), beetle(0, 1, 1), beetle(0, 0, 0)]
-        dots(eat[2], [(15, 13, 'e'), (14, 15, 'n')], None)
-        base = beetle(0); fps = 8; efps = 6
+        # heavy stomp: plant (squash, dust) -> lift -> rise -> pass, other side (8 @11)
+        walk = [beetle(0, 1, stomp=True), beetle(1), beetle(1, -1), beetle(2), beetle(2, 1, 1, stomp=True), beetle(3), beetle(3, -1), beetle(0)]
+        walk[0] = scale(walk[0], 1.08, .94); walk[4] = scale(walk[4], 1.08, .94)
+        dots(walk[1], [(0, 14, 'U'), (14, 13, 'U')], None)     # dust drifts up and fades after each stomp
+        dots(walk[5], [(1, 13, 'U'), (15, 14, 'U')], None)
+        dots(walk[3], [(15, 15, 'U')], None)
+        dots(walk[7], [(0, 15, 'U')], None)
+        eq = [(0, 0, 0), (0, 0, 1), (0, 1, 2), (0, 1, 1), (1, 1, 0), (0, 1, 1), (0, 0, 2), (3, 0, 1)]
+        eat = [beetle(l, d, ch) for (l, d, ch) in eq]
+        crumbs = [[], [], [(15, 12, 'e')], [(15, 13, 'e'), (14, 15, 'n')], [(15, 14, 'n'), (13, 15, 'e')], [(15, 12, 'n')], [(15, 13, 'e'), (15, 15, 'n')], []]
+        for c_, cr in zip(eat, crumbs): dots(c_, cr, None)
+        base = beetle(0); fps = 11; efps = 12
     elif kind == 'crow':
-        wings = [-5, -3, 0, 3, 2, -2]
-        bys = [8, 7, 6, 6, 7, 8]
-        walk = [crow(wings[i], by=bys[i]) for i in range(6)]
-        dots(walk[3], [(1, 11, 'X')], None)
-        eat = [crow(mode='ground', peck=0), crow(mode='ground', peck=1), crow(mode='ground', peck=1), crow(mode='ground', peck=0)]
-        dots(eat[2], [(13, 14, 'e'), (15, 13, 'n'), (12, 12, 'e')], None)
-        base = crow(-2); fps = 12; efps = 8
+        # full wingbeat in 8: up-stroke -> down-stroke (body dips on the power stroke), feather lags (8 @16)
+        wings = [-5, -4, -2, 0, 2, 3, 1, -2]
+        bys = [8, 8, 7, 6, 6, 6, 7, 8]
+        walk = [crow(wings[i], by=bys[i]) for i in range(8)]
+        dots(walk[4], [(1, 11, 'X')], None); dots(walk[5], [(0, 12, 'x')], None)
+        pk = [(0, 0, 0), (2, 0, 0), (1, 0, 0), (1, 1, 0), (2, 1, 0), (0, 1, 0), (0, 0, 1), (2, 0, 1)]
+        eat = [crow(mode='ground', peck=p_, tail=t_, blink=bool(b_)) for (p_, t_, b_) in pk]
+        crumbs = [[], [], [(13, 14, 'e'), (15, 13, 'n')], [(13, 13, 'e'), (15, 12, 'n'), (12, 12, 'e')], [(12, 11, 'e'), (15, 14, 'n')],
+                  [(11, 13, 'e')], [(11, 15, 'e')], []]
+        for c_, cr in zip(eat, crumbs): dots(c_, cr, None)
+        base = crow(-2); fps = 16; efps = 16
     else:
         walk = [queen(i % 4, (-1 if i % 2 else 0), wing=i, eye=i) for i in range(8)]
-        eat = [queen(0, 1, 0, eye=0), queen(0, 1, 1, wing=1, eye=1), queen(0, 2, 1, wing=2, eye=2), queen(0, 1, 0, wing=3, eye=3)]
-        base = queen(0); fps = 8; efps = 6
+        qd = [1, 1, 2, 2, 2, 1, 1, 1]; qc = [0, 1, 1, 2, 1, 0, 1, 0]
+        eat = [queen(0, qd[i], qc[i], wing=i % 4, eye=i % 4) for i in range(8)]
+        for i, cr in ((2, [(31, 24, 'e')]), (3, [(31, 25, 'n'), (30, 27, 'e')]), (4, [(31, 27, 'n')]), (6, [(30, 25, 'e')])):
+            dots(eat[i], cr, None)
+        base = queen(0); fps = 8; efps = 12
     fr['walk'] = (fps, True, walk)
     fr['eat'] = (efps, True, eat)
     kb = 2 if kind != 'queen' else 3
     k1 = rotate(base, 10, base.w / 2, base.h).shift(-kb, -1)
-    fr['hit'] = (14, False, [flash(base), flash(k1), k1, base.shift(-1, 0), base])
+    k2 = rotate(base, 5, base.w / 2, base.h).shift(-(kb // 2 + 1), 0)
+    fr['hit'] = (22, False, [flash(base), flash(k1), k1, k2, base.shift(-1, 0),
+                             scale(base, 1.06, .94, base.w / 2, base.h), scale(base, .94, 1.08, base.w / 2, base.h), base])
     db = crow(mode='ground') if kind == 'crow' else base
     fr['die'] = (12 if kind != 'queen' else 10, False, die_seq(db, 5 if kind == 'queen' else 4, kind == 'queen'))
     return fr

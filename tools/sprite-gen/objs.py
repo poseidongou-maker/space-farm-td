@@ -41,7 +41,7 @@ def scarecrow(lamp='G', glow=0):
             c.px(2, 3, 'h'); c.px(14, 3, 'h')
     return c
 
-def tractor(light='K', recoil=0, barrel=True):
+def tractor(light='K', recoil=0, barrel=True, bob=0):
     c = Cv()
     # chassis
     c.rect(4, 8, 10, 3, 'r'); c.rect(4, 10, 10, 1, 'R')
@@ -52,6 +52,7 @@ def tractor(light='K', recoil=0, barrel=True):
         bx = -recoil
         c.line(9 + bx, 7, 13 + bx, 3, 'G', th=2); c.rect(14 + bx, 1, 2, 2, 'K')
     c.px(14, 9, light)                                             # headlight
+    if bob: c = c.shift(0, bob)
     c.outline()
     w = Cv(); w.ell(5, 12, 3.1, 3.1, 'K'); w.ell(5, 12, 1.4, 1.4, 'g'); w.px(5, 12, 'G')
     w.ell(12, 13, 2.1, 2.1, 'K'); w.px(12, 13, 'g')
@@ -63,9 +64,13 @@ def trap_sprite(kind):
     fr = {}
     if kind == 'sprinkler':
         fr['off'] = (1, True, [sprinkler('K')])
-        ar = [sprinkler('e'), sprinkler('e'), sprinkler('N'), sprinkler('N')]
-        ar[1].px(13, 5, 'c'); ar[2].px(13, 7, 'c'); ar[3].px(13, 9, 'C')
-        fr['armed'] = (4, True, ar)
+        # armed: ready lamp pulses, a drop swells at the rose, falls and splats (8 @8)
+        lamp = ['e', 'e', 'e', 'n', 'N', 'N', 'N', 'n']
+        ar = [sprinkler(l) for l in lamp]
+        ar[1].px(12, 5, 'C'); ar[2].px(12, 5, 'c'); ar[2].px(12, 6, 'C')
+        ar[3].px(12, 7, 'c'); ar[4].px(13, 9, 'c'); ar[4].px(13, 8, 'C'); ar[5].px(13, 11, 'C')
+        dots(ar[6], [(12, 15, 'C'), (14, 15, 'C'), (13, 14, 'c')], None); dots(ar[7], [(11, 15, 'L'), (15, 15, 'L')], None)
+        fr['armed'] = (8, True, ar)
         f = []
         c = sprinkler('h'); dots(c, [(13, 2, 'c'), (14, 3, 'c')], None); f.append(c)                     # charge
         c = sprinkler('w', 1); dots(c, [(12, 2, 'w'), (13, 1, 'c'), (13, 4, 'c'), (11, 3, 'c')], None); f.append(c)   # pull back + glow
@@ -76,14 +81,14 @@ def trap_sprite(kind):
     elif kind == 'scarecrow':
         fr['off'] = (1, True, [scarecrow('G')])
         ar = []
-        for i in range(6):
-            c = scarecrow(['h', 'h', 'y', 'o', 'y', 'h'][i], 0)
-            a = i / 6 * math.pi
+        for i in range(8):
+            c = scarecrow(['h', 'h', 'y', 'y', 'o', 'y', 'y', 'h'][i], 0)
+            a = i / 8 * math.pi
             for k in (0, math.pi):
                 x, y = 8 + math.cos(a + k) * 5, 3 + math.sin(a + k) * 3.5
                 if c.get(round(x), round(y)) == '.': c.px(x, y, 'y')
             ar.append(c)
-        fr['armed'] = (5, True, ar)
+        fr['armed'] = (7, True, ar)
         f = [scarecrow('h', 1), scarecrow('w', 2)]
         for r, col in ((1, 'w'), (2, 'h'), (3, 'h'), (4, 'y'), (5, 'f')):
             c = scarecrow('w' if r < 3 else 'h', 2 if r < 3 else 1)
@@ -93,18 +98,19 @@ def trap_sprite(kind):
                 x, y = 8 + math.cos(ang) * rr, 3 + math.sin(ang) * rr * .8
                 if c.get(round(x), round(y)) == '.': c.px(x, y, col)
             f.append(c)
-        f.append(scarecrow('h', 1))
+        f.append(scarecrow('y', 0))      # lamp cools back down
         fr['fire'] = (14, False, f)
     else:
         fr['off'] = (1, True, [tractor('K')])
         ar = []
-        for i in range(4):
-            c = tractor('h' if i % 2 == 0 else 'y')
-            sm = [(11, 3, 'g'), (12, 2, 'g'), (12, 0, 'G'), None][i]
-            if sm: c.px(sm[0], sm[1], sm[2]); c.px(sm[0] - 1, sm[1] + (i == 1), 'G') if i == 1 else None
-            if i == 2: c.px(13, 1, 'g')
+        # armed: idling engine rocks the body, headlight pulses, exhaust puffs rise and thin (8 @10)
+        for i in range(8):
+            c = tractor('h' if i % 4 < 2 else 'y', bob=1 if i % 2 else 0)
+            t = i * .4
+            c = c.over(cloud(16, 16, 11.5 + t * .6, 3.2 - t * 1.0, .8 + t * .25, cols=('g', 'G') if t < 1.6 else ('G', 'G'), edge=None, seed=i))
+            if i in (3, 7): c.px(12 + (i == 7), 0, 'G')
             ar.append(c)
-        fr['armed'] = (5, True, ar)
+        fr['armed'] = (10, True, ar)
         f = []
         c = tractor('h'); c.px(14, 1, 'f'); f.append(c)                                         # charge
         c = tractor('w'); dots(c, [(14, 1, 'y'), (15, 2, 'f'), (13, 0, 'f'), (15, 0, 'f')], None); f.append(c)
@@ -238,32 +244,44 @@ def facility_sprite(kind):
     if kind == 'solar':
         fr['off'] = (1, True, [solar(False)])
         g = [None, None, None, 0, 1, 2, 3, 4]
-        fr['on'] = (8, True, [solar(True, x) for x in g])
-        g2 = [0, 1, 2, 3, 4, 0, 1, 2]
+        led = ['e', 'n', 'N', 'N', 'N', 'N', 'n', 'e']    # charge LED on the stand breathes
+        fr['on'] = (8, True, [solar(True, g[i]).px(8, 11, led[i]) for i in range(8)])
+        g2 = [i * .6 for i in range(8)]
         b = [None, 1, None, 2, 1, None, 2, None]
-        fr['busy'] = (10, True, [solar(True, g2[i], b[i]) for i in range(8)])
+        fr['busy'] = (10, True, [solar(True, g2[i], b[i]).px(8, 11, 'e' if i % 2 else 'h') for i in range(8)])
     elif kind == 'battery':
         fr['off'] = (1, True, [battery(0, 'R')])
-        on = [battery(3, 'e'), battery(3, 'e'), battery(3, 'N'), battery(3, 'N')]
-        on[1].px(7, 5, 'h')
-        fr['on'] = (3, True, on)
-        b = [battery(i, 'y' if i % 2 else 'h') for i in (0, 1, 2, 3, 4, 4)]
+        # on: status lamp breathes, a glint slides down the casing, top cell shimmers (8 @6)
+        lamp = ['e', 'e', 'n', 'N', 'N', 'N', 'n', 'e']
+        on = []
+        for i in range(8):
+            c = battery(3, lamp[i])
+            c.px(4, 4 + i, 'h')
+            if i in (1, 2): c.px(7 + (i == 2), 5, 'h')
+            on.append(c)
+        fr['on'] = (6, True, on)
+        # busy: cells fill one by one, bolts jump side to side, full charge sparkles (8 @8)
+        lv = [0, 1, 1, 2, 3, 3, 4, 4]
+        b = [battery(lv[i], 'y' if i % 2 else 'h') for i in range(8)]
         for i, x in enumerate(b):
-            if i % 2: x.art(13, 1, [".h", "h.", ".h"])
-            else: x.art(0, 2, ["h.", ".h", "h."])
-        dots(b[5], [(7, 1, 'w'), (2, 0, 'h')], None)
-        fr['busy'] = (6, True, b)
+            if i % 2: x.art(13, 1 + (i % 4 == 3), [".h", "h.", ".h"])
+            else: x.art(0, 2 - (i % 4 == 2), ["h.", ".h", "h."])
+            if i in (2, 5): x.rect(7, 9 - lv[i] * 2, 2, 1, 'h')     # next cell flickers on
+        dots(b[6], [(7, 0, 'w'), (2, 0, 'h')], None)
+        sparkle(b[7], 8, 1, col='h', core='w')
+        fr['busy'] = (8, True, b)
     elif kind == 'filter':
         fr['off'] = (1, True, [filt(False)])
         on = []
-        for i in range(6):
-            c = filt(True, drip=(i - 3) if i >= 3 else None)
+        for i in range(8):     # bubbles rise in staggered phases, water ripples, a drop forms and falls (8 @8)
+            c = filt(True, drip=(i - 5) if i >= 5 else None)
             for k, x in enumerate((6, 8, 7)):
-                y = 11 - ((i + k * 2) % 6)
+                y = 11 - ((i + k * 3) % 8) // 2 - ((i + k * 3) % 8 >= 6)
                 if 8 <= y <= 11: c.px(x, y, 'w' if y < 10 else 'l')
-            if i % 3 == 0: c.px(5, 8, 'w')
+            c.px(5 + (i % 4), 8, 'w')
+            if i == 4: c.px(13, 12, 'C')
             on.append(c)
-        fr['on'] = (6, True, on)
+        fr['on'] = (8, True, on)
         bs = []
         for i in range(8):
             c = filt(True, drip=i % 3 if i % 3 < 2 else None)
@@ -278,14 +296,19 @@ def facility_sprite(kind):
         fr['off'] = (1, True, [refinery(False)])
         on = []
         path = [(12.5, -1, .8), (11, -.2, 1.1), (9, .3, 1.4), (7, .5, 1.6), (5, .3, 1.6), (3, 0, 1.3)]
-        for i in range(6):
+        def ppath(t):   # smooth position along the smoke path, t in [0, 6)
+            j = int(t); u = t - j; a = path[j]; b_ = path[min(j + 1, 5)]
+            return tuple(a[q] + (b_[q] - a[q]) * u for q in range(3))
+        for i in range(8):     # smoke drifts downwind in 8 smooth steps, window glow flickers (8 @8)
             c = refinery(True)
-            for k in (0, 3):
-                x, y, r = path[(i + k) % 6]
-                cl = cloud(16, 16, x, y + 1.5, r, seed=i + k, holes=.15 * ((i + k) % 6) / 2, edge='G' if (i + k) % 6 < 4 else None)
-                c = c.over(cl) if True else c
+            if i in (1, 2, 4): c.rect(3, 9, 3, 2, 'y')
+            for k in (0, 4):
+                t = ((i + k) % 8) * 6 / 8
+                x, y, r = ppath(t)
+                cl = cloud(16, 16, x, y + 1.5, r, seed=i + k, holes=.15 * t / 2, edge='G' if t < 4 else None)
+                c = c.over(cl)
             on.append(c)
-        fr['on'] = (6, True, on)
+        fr['on'] = (8, True, on)
         bs = []
         for i in range(8):
             c = refinery(True, gear=1 + i % 2)
@@ -298,15 +321,16 @@ def facility_sprite(kind):
         fr['busy'] = (10, True, bs)
     elif kind == 'cloner':
         fr['off'] = (1, True, [cloner('off')])
-        sc = [0, 1, 2, 3, 2, 1]
+        sc = [2, 4, 6, 8, 10, 8, 6, 4]
         on = []
-        for i in range(6):
-            c = cloner('on'); y = 2 + sc[i] * 3
+        for i in range(8):     # scan beam sweeps down and up with a trailing afterglow (8 @8)
+            c = cloner('on'); y = sc[i]; tr = -1 if 0 < i <= 4 else 1
             for x in range(4, 12):
+                if c.get(x, y + tr) not in '.kw': c.px(x, y + tr, 'l')
                 if c.get(x, y) not in '.k': c.px(x, y, 'w')
-                if c.get(x, y + 1) not in '.kw' and i % 2 == 0: c.px(x, y + 1, 'l')
+            if i in (0, 4): c.px(13, 7, 'c')
             on.append(c)
-        fr['on'] = (6, True, on)
+        fr['on'] = (8, True, on)
         bs = []
         for i in range(8):
             c = cloner('busy', build=1 + i * 6 // 7)
@@ -402,19 +426,19 @@ def rocket_sprite():
     for i in range(8):
         c = rk(lights=1 + (i // 2) % 2, window='l' if i == 5 else 'c')
         if i == 5: c.px(7, 10, 'w')
+        if 5 <= 4 + i <= 10: c.px(4 + i, 15, 'w' if i % 2 else 'p')    # glint slides along the red stripe
         if i in (3, 4, 5):   # steam vents puff out and fade
             k = i - 3
             c = c.over(cloud(16, 32, 3 - k * .7, 28 - k * 1.6, 1.4 + k * .6, seed=k, holes=k * .3, edge='G' if k < 2 else None))
             c = c.over(cloud(16, 32, 13 + k * .7, 28.5 - k * 1.6, 1.2 + k * .5, seed=k + 5, holes=k * .3, edge='G' if k < 2 else None))
         idle.append(c)
     fr['idle'] = (4, True, idle)
-    # launch: rumble -> ignition -> lift-off -> leaves frame, plume lingers (12 @10)
+    # launch: rumble -> ignition crouch -> lift-off (eases in) -> leaves frame, plume lingers (10 @8)
     L = []
     L.append(base_smoke(rk(0, 1, lights=1, dx=1), 1.0, 3, 1))
-    L.append(base_smoke(rk(0, 2, 1, lights=2, dx=-1), 1.3, 3.5, 2))
-    L.append(base_smoke(rk(0, 3, lights=1, dx=1), 1.8, 4, 3))
+    L.append(base_smoke(rk(0, 3, 1, lights=2, dx=-1), 1.6, 3.8, 2))
     L.append(base_smoke(scale(rk(0, 0, lights=2), 1.1, .94), 2.3, 4.5, 4).over(flame(Cv(16, 32), 26, 6, 1)))
-    for k, dy in enumerate((-2, -5, -9, -14, -20, -27)):
+    for k, dy in enumerate((-2, -6, -12, -19, -27)):
         c = rk(dy, 6 + k * 2, k % 2, lights=1 + k % 2)
         for j in range(26 + dy + 6 + k * 2, 28):     # smoke column
             if j % 2 == k % 2: c.px(7 + (j // 3) % 3, j, 'g')
@@ -423,9 +447,8 @@ def rocket_sprite():
     c = base_smoke(Cv(16, 32), 2.6, 5.5, 30, holes=.35, y=28)
     for j in range(2, 26, 3): c.px(7 + (j // 4) % 3, j, 'g')
     L.append(c)
-    L[-1] = L[-1]
     L.append(base_smoke(Cv(16, 32), 2.2, 6, 40, holes=.6, y=27))
-    fr['launch'] = (10, False, L)
+    fr['launch'] = (8, False, L)
     # land: retro-thrust descent -> dust burst -> squash settle (10 @10)
     D = []
     for k, dy in enumerate((-26, -18, -11, -6, -3, -1)):
@@ -440,7 +463,7 @@ def rocket_sprite():
     return fr
 
 # ---------------- tiles ----------------
-def tile(kind):
+def tile(kind, i=0):
     rnd = random.Random(kind)
     c = Cv()
     base = {'waste': 's', 'plain': 'b', 'rich': 'd', 'best': 'D', 'path': 'u', 'water': 'm'}[kind]
@@ -480,10 +503,15 @@ def tile(kind):
         for (x, y) in ((4, 4), (11, 11)):
             c.art(x, y, ["U.U", "...", "U.U"])
     elif kind == 'water':
-        for (x, y, w) in ((1, 2, 5), (9, 5, 4), (3, 9, 4), (10, 12, 5), (0, 14, 2)):
-            c.rect(x, y, w, 1, 'M'); c.rect(x + 1, y - 1, w - 2, 1, 'g')
-        for (x, y) in ((13, 1), (6, 6), (2, 12)):
-            c.px(x, y, 'e'); c.px(x + 1, y, 'n')
+        # i: 0-7 animation phase. ripples rock back and forth (wrapping, so tiles still join) and glints twinkle
+        for k, (x, y, w) in enumerate(((1, 2, 5), (9, 5, 4), (3, 9, 4), (10, 12, 5), (0, 14, 2))):
+            o = round(math.sin((i / 8 + k * .3) * 2 * math.pi) * 1.2)
+            for xx in range(w): c.px((x + o + xx) % 16, y, 'M')
+            for xx in range(1, w - 1): c.px((x + o + xx) % 16, y - 1, 'g')
+            if (i + k * 3) % 8 == 0: c.px((x + o + w // 2) % 16, y - 1, 'w')
+        for k, (x, y) in enumerate(((13, 1), (6, 6), (2, 12))):
+            bob = 1 if (i + k * 3) % 8 in (3, 4, 5) else 0
+            c.px(x, y + bob, 'e'); c.px(x + 1, y + bob, 'n')
     return c
 
 # ---------------- fx ----------------
@@ -499,20 +527,25 @@ def burst(c, cx, cy, r, col, n=8, rot=0.0, ry=None):
 def fx_sprite():
     fr = {}
     CX, CY = 8, 9
-    # spark: pin -> star -> ray burst -> embers fly & fade (6)
+    # spark: pin -> star -> rays shoot out -> embers fly, fall & fade (8 @18)
     s = []
     c = Cv(); sparkle(c, CX, CY); s.append(c)
     c = Cv(); sparkle(c, CX, CY, big=True); burst(c, CX, CY, 3, 'f', 4, math.pi / 4); s.append(c)
     c = Cv(); c.px(CX, CY, 'w')
     for a, b in DIRS8: c.line(CX + a * 2, CY + b * 2, CX + a * 4, CY + b * 4, 'h' if abs(a) in (0, 1) else 'y')
     s.append(c)
-    c = Cv(); burst(c, CX, CY, 5, 'y'); burst(c, CX, CY, 4, 'h', 8, .4); s.append(c)
+    c = Cv(); c.px(CX, CY, 'h')
+    for a, b in DIRS8: c.line(CX + a * 3.5, CY + b * 3.5, CX + a * 5, CY + b * 5, 'y' if abs(a) in (0, 1) else 'f')
+    s.append(c)
+    c = Cv(); burst(c, CX, CY, 5.5, 'y'); burst(c, CX, CY, 4.5, 'h', 8, .4); s.append(c)
     c = Cv(); burst(c, CX, CY + 1, 6, 'f'); burst(c, CX, CY + 1, 5, 'y', 4, .4); s.append(c)
-    c = Cv(); burst(c, CX, CY + 2, 7, 'O', 6, .2); s.append(c)
-    fr['spark'] = (14, False, s)
+    c = Cv(); burst(c, CX, CY + 1.5, 6.6, 'f', 7, .1); burst(c, CX, CY + 2, 5.5, 'O', 3, .7); s.append(c)
+    c = Cv(); burst(c, CX, CY + 2.5, 7, 'O', 6, .2); s.append(c)
+    fr['spark'] = (18, False, s)
     # splash: drop falls, crown, droplets arc out, ripple ring fades (7)
     sp = []
     c = Cv(); c.px(8, 6, 'w'); c.px(8, 7, 'c'); c.px(8, 8, 'c'); c.px(8, 9, 'C'); sp.append(c)
+    c = Cv(); c.px(8, 9, 'w'); c.px(8, 10, 'c'); c.px(8, 11, 'c'); c.rect(7, 12, 3, 1, 'C'); c.px(6, 13, 'L'); c.px(10, 13, 'L'); sp.append(c)   # impact stretch
     c = Cv(); c.ell(8, 12, 2.2, 1.4, 'c', hi='w'); c.px(8, 9, 'c'); c.px(8, 10, 'w'); sp.append(c)
     c = Cv(); c.ell(8, 13, 3.4, 1.2, 'C', hi='c')
     dots(c, [(6, 10, 'c'), (10, 10, 'c'), (5, 9, 'w'), (11, 9, 'w'), (8, 8, 'c'), (8, 7, 'w')], None); sp.append(c)
@@ -522,20 +555,23 @@ def fx_sprite():
     dots(c, [(2, 10, 'c'), (14, 10, 'c'), (8, 9, 'c')], None); sp.append(c)
     c = Cv(); ring(c, 8, 13.5, 6.5, 'C', 14, 1.8); dots(c, [(1, 12, 'C'), (15, 12, 'C')], None); sp.append(c)
     c = Cv(); ring(c, 8, 14, 7, 'L', 8, 1.6); sp.append(c)
-    fr['splash'] = (14, False, sp)
+    fr['splash'] = (16, False, sp)
     # poison: toxic bubbles swell, rise, pop with skull-ish puff (7)
     po = []
     seq = [[(8, 12, 1.4)], [(6, 11, 1.8), (10, 12, 1.4)], [(6, 9, 2.1), (10, 10, 1.7), (8, 13, 1.1)],
-           [(6, 7, 2.3), (10, 8, 1.9), (8, 11, 1.3)], [(10, 6, 2.0), (7, 9, 1.4)], [(9, 4, 1.4)], []]
-    for i, bs in enumerate(seq):
+           [(6, 7, 2.3), (10, 8, 1.9), (8, 11, 1.3)], [(6, 5.5, 2.0, 2.7), (10, 7, 2.1, 1.7), (8, 10, 1.2)],
+           [(10, 6, 2.0), (7, 9, 1.4)], [(9, 4, 1.4)], []]
+    for i, bs in enumerate(seq):     # (8 @14): swell, rise, the top bubble stretches before it pops
         c = Cv()
-        for (x, y, r) in bs: c.ell(x, y, r, r, 'e', shade='n', hi='w')
+        for b_ in bs:
+            x, y, r = b_[:3]; ry = b_[3] if len(b_) > 3 else r
+            c.ell(x, y, r, ry, 'e', shade='n', hi='w')
         if bs: c.outline('N')
-        if i == 4: burst(c, 5, 6, 2.5, 'e', 6)
-        if i == 5: burst(c, 5, 5, 3.5, 'n', 6, .3); burst(c, 9, 4, 2.6, 'e', 6)
-        if i == 6: burst(c, 9, 3, 3.5, 'N', 6, .5); burst(c, 5, 4, 4.5, 'N', 5)
+        if i == 5: burst(c, 5, 6, 2.5, 'e', 6)
+        if i == 6: burst(c, 5, 5, 3.5, 'n', 6, .3); burst(c, 9, 4, 2.6, 'e', 6)
+        if i == 7: burst(c, 9, 3, 3.5, 'N', 6, .5); burst(c, 5, 4, 4.5, 'N', 5)
         po.append(c)
-    fr['poison'] = (12, False, po)
+    fr['poison'] = (14, False, po)
     # coin: pops up, spins (3 -> 2 -> 1 -> 2 -> 3), sparkle at the top (8)
     co = []
     path = [(3, 12), (2, 9), (1, 7), (2, 5), (3, 4), (2, 3), (1, 3), (3, 3)]
@@ -551,40 +587,49 @@ def fx_sprite():
     fr['coin'] = (12, False, co)
     # dust: dirt puff kicks out sideways and settles (6)
     du = []
-    for i in range(6):
+    for j in range(8):     # (8 @18)
+        i = j * 5 / 7
         c = Cv()
         r = 1.2 + i * .45; sp_ = 1.5 + i * 1.1; y = 13 - i * .4
         for sx in (-1, 1):
-            c = c.over(cloud(16, 16, 8 + sx * sp_, y, r, cols=('u', 'U'), edge='b' if i < 4 else None, seed=i + sx, holes=max(0, i - 2) * .17))
-        if i < 3: dots(c, [(8 - 4 - i * 2, 10 - i, 'b'), (8 + 4 + i * 2, 9 - i, 'B')], None)
+            c = c.over(cloud(16, 16, 8 + sx * sp_, y, r, cols=('u', 'U'), edge='b' if i < 3.5 else None, seed=j + sx, holes=max(0, i - 2) * .17))
+        if i < 3: dots(c, [(8 - 4 - i * 2, 10 - i + i * i * .15, 'b'), (8 + 4 + i * 2, 9 - i + i * i * .15, 'B')], None)
         du.append(c)
-    fr['dust'] = (14, False, du)
+    fr['dust'] = (18, False, du)
     # harvest_pop: veg chunks & leaves burst up and out, arc down with a sparkle (7)
     hp = []
     parts = [(0, -1.1, 'e'), (.9, -.8, 'y'), (-.9, -.8, 'n'), (1.1, -.2, 'r'), (-1.1, -.3, 'p'), (.45, -1.2, 'h'), (-.45, -1.1, 'e')]
-    for i in range(7):
+    for j in range(8):     # (8 @16)
+        i = j * 6 / 7
         c = Cv()
         for k, (a_, b_, col) in enumerate(parts):
             d = 1.5 + i * 1.2
             x = 8 + a_ * d; y = 11 + b_ * d + (i * i) * .22
             sz = 2 if i < 5 else 1
-            if col in 'en': c.rect(round(x), round(y), sz, 1, col); c.px(x + (1 if a_ < 0 else 0), y - 1, col) if i < 4 else None
+            flip = (j + k) % 3 == 0 and j > 2      # chunks tumble
+            if col in 'en': c.rect(round(x), round(y), 1 if flip else sz, sz if flip else 1, col); c.px(x + (1 if a_ < 0 else 0), y - 1, col) if i < 4 else None
             else: c.rect(round(x), round(y), sz, sz, col); c.px(x, y, 'w') if i < 3 else None
-        if i == 0: c.ell(8, 11, 2.5, 2, 'h', hi='w'); c.outline('y')
-        if i == 1: burst(c, 8, 11, 3.5, 'w', 8)
-        if i in (3, 5): sparkle(c, 8, 4 - (i - 3))
+        if j == 0: c.ell(8, 11, 2.5, 2, 'h', hi='w'); c.outline('y')
+        if j == 1: burst(c, 8, 11, 3.5, 'w', 8)
+        if j == 2: burst(c, 8, 11, 4.5, 'h', 8, .4)
+        if j in (4, 6): sparkle(c, 8, 4 - (j - 4) // 2, big=(j == 4))
         hp.append(c)
-    fr['harvest_pop'] = (14, False, hp)
+    fr['harvest_pop'] = (16, False, hp)
     # muzzle: hot core -> star flash -> shrinking with wisp (5)
-    mu = []
+    mu = []     # (8 @26 = .31s)
+    c = Cv(); c.ell(8, 9, 1.2, 1.2, 'w'); c.outline('h'); mu.append(c)
     c = Cv(); c.ell(8, 9, 2, 2, 'w'); c.outline('h'); mu.append(c)
     c = Cv(); c.ell(8, 9, 2.5, 2.5, 'h', hi='w'); c.outline('y')
     for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)): c.line(8 + a * 4, 9 + b * 4, 8 + a * 6, 9 + b * 6, 'y')
     mu.append(c)
+    c = Cv(); c.ell(8, 9, 2.2, 2.2, 'h', hi='w'); c.outline('y')
+    for a, b in DIRS8[4:]: c.line(8 + a * 4, 9 + b * 4, 8 + a * 6, 9 + b * 6, 'f')
+    mu.append(c)
     c = Cv(); c.ell(8, 9, 2, 2, 'y', hi='h'); c.outline('f'); burst(c, 8, 9, 5, 'f', 4, math.pi / 4); mu.append(c)
+    c = Cv(); c.ell(8, 9, 1.4, 1.4, 'f'); c.outline('r'); ring(c, 8, 9, 4.5, 'O', 10); mu.append(c)
     c = Cv().over(cloud(16, 16, 8, 8, 1.6, seed=3)); c.px(8, 9, 'f'); mu.append(c)
-    c = Cv().over(cloud(16, 16, 8, 6, 1.4, cols=('g', 'G'), edge=None, seed=4, holes=.4)); mu.append(c)
-    fr['muzzle'] = (16, False, mu)
+    c = Cv().over(cloud(16, 16, 8, 6, 1.4, cols=('g', 'G'), edge=None, seed=4)); dots(c, [(7, 4, '.'), (9, 7, '.'), (9, 3, 'G')], None); mu.append(c)   # wisp thins out
+    fr['muzzle'] = (26, False, mu)
     # explosion (small): flash -> fireball -> smoke ring + debris -> fade (8)
     ex = []
     for i in range(8):
@@ -605,19 +650,20 @@ def fx_sprite():
     # heal: green crosses rise & twinkle (7)
     he = []
     crosses = [(8, 12), (4, 13), (12, 11)]
-    for i in range(7):
+    for i in range(8):     # (8 @14)
         c = Cv()
         for k, (x, y) in enumerate(crosses):
             t = i - k
-            if 0 <= t < 5:
+            if 0 <= t < 5 or (k == 0 and t == 5):
                 yy = y - t * 2
                 col = 'e' if t < 3 else 'n'
                 c.rect(x - 1, yy, 3, 1, col); c.rect(x, yy - 1, 1, 3, col)
                 if t < 2: c.px(x, yy, 'w')
         if i in (2, 4, 6): sparkle(c, [10, 5, 9][i // 2 - 1], [6, 4, 2][i // 2 - 1])
-        if i < 2: ring(c, 8, 14, 3 + i * 2, 'e', 12, 1)
+        if i in (3, 5, 7): c.px([6, 11, 4][(i - 3) // 2], [7, 5, 3][(i - 3) // 2], 'h')
+        if i < 3: ring(c, 8, 14, 3 + i * 1.8, 'e' if i < 2 else 'n', 12, 1)
         he.append(c)
-    fr['heal'] = (12, False, he)
+    fr['heal'] = (14, False, he)
     # levelup: up-arrows and stars stream upward (8)
     lv = []
     ARROW = ['..h..', '.hyh.', 'hyyyh', '.yyy.', '.yOy.']
@@ -637,9 +683,16 @@ def fx_sprite():
     sh = []
     rnd = random.Random(7)
     ends = [((8, 0), (8, 15)), ((0, 7), (15, 11)), ((14, 1), (2, 15)), ((1, 2), (14, 14))]
-    for i in range(6):
+    for i in range(8):     # (8 @18): re-strikes, a last weak arc, discharge burst, then the charge scatters
         c = Cv()
-        if i < 5:
+        if i == 5:
+            (x0, y0), (x1, y1) = ends[1]
+            pts = [(x0 + (x1 - x0) * t / 4 + rnd.randint(-1, 1), y0 + (y1 - y0) * t / 4 + rnd.randint(-1, 1)) for t in range(5)]
+            for p0, p1 in zip(pts, pts[1:]): c.line(*p0, *p1, 'C')
+            c.ell(8, 9, 1.2, 1.2, 'c')
+        elif i == 7:
+            burst(c, 8, 9, 4.5, 'c', 6, .3); burst(c, 8, 9, 2.5, 'l', 4, .9)
+        elif i < 5:
             for k in ((i, i + 1) if i % 2 == 0 else (i + 2,)):
                 (x0, y0), (x1, y1) = ends[k % 4]
                 pts = [(x0, y0)] + [(x0 + (x1 - x0) * t / 4 + rnd.randint(-2, 2), y0 + (y1 - y0) * t / 4 + rnd.randint(-2, 2)) for t in (1, 2, 3)] + [(x1, y1)]
@@ -649,14 +702,15 @@ def fx_sprite():
         else:
             burst(c, 8, 9, 4, 'c', 6); burst(c, 8, 9, 2, 'l', 4, .5)
         sh.append(c)
-    fr['shock'] = (14, False, sh)
+    fr['shock'] = (18, False, sh)
     # smoke: puff rises, grows, thins out (7)
     sm = []
-    for i in range(7):
-        c = cloud(16, 16, 8 + (i % 2) * .5, 12 - i * 1.2, 1.4 + i * .5, cols=('g', 'G') if i > 2 else ('w', 'g'),
-                  edge='G' if i < 4 else None, seed=i + 20, holes=max(0, i - 3) * .2)
+    for j in range(8):     # (8 @14): rises, sways, grows, thins
+        i = j * 6 / 7
+        c = cloud(16, 16, 8 + math.sin(j * 1.3) * .8, 12 - i * 1.2, 1.4 + i * .5, cols=('g', 'G') if i > 2.5 else ('w', 'g'),
+                  edge='G' if i < 3.5 else None, seed=j + 20, holes=max(0, i - 3) * .2)
         sm.append(c)
-    fr['smoke'] = (12, False, sm)
+    fr['smoke'] = (14, False, sm)
     return fr
 
 def fx_big_sprite():
@@ -682,17 +736,17 @@ def fx_big_sprite():
         ex.append(c)
     fr['explosion'] = (14, False, ex)
     bd = []
-    for i in range(11):
+    for i in range(10):     # (10 @13 = .77s, under the 0.8s fx cap)
         c = Cv(W, W)
         if i < 3:   # stacked pops across the body
             for k, (x, y) in enumerate(((10, 20), (22, 16), (16, 24))[:i + 1]):
                 c.ell(x, y, 3 + (i - k), 3 + (i - k), 'y', shade='f', hi='w'); c.outline('r')
-        elif i < 6:
-            r = 6 + (i - 3) * 3
+        elif i < 5:
+            r = 6 + (i - 3) * 4.5
             c.ell(16, 20, r, r * .8, 'h', shade='y', hi='w'); c.outline('f')
             ring(c, 16, 20, r + 3, 'y', 24); burst(c, 16, 20, r + 5, 'w', 8, i * .3)
         else:
-            k = i - 6
+            k = i - 5
             for (ox, oy, rr) in ((-7, 0, 6), (7, -1, 6), (0, -6, 7), (-4, 5, 5), (5, 5, 5), (0, 2, 6)):
                 c = c.over(cloud(W, W, 16 + ox * (1 + k * .12), 19 + oy - k * 1.3, rr * (.85 + k * .06),
                                  cols=('w', 'g') if k < 2 else ('g', 'G'), edge='G' if k < 3 else None, seed=i * 5 + ox, holes=k * .16))
@@ -701,11 +755,11 @@ def fx_big_sprite():
             if k < 4: c.art(4 + k, cy, ["h.h.h", "hyhyh", "OOOOO"])
             sparkle(c, 26 - k, 6 + k * 2, big=(k % 2 == 0)); sparkle(c, 6 + k * 3, 26 - k)
         bd.append(c)
-    fr['boss_die'] = (14, False, bd)
+    fr['boss_die'] = (13, False, bd)
     return fr
 
 # ---------------- new props ----------------
-def pole(on=False, spark=0, glow=0):
+def pole(on=False, spark=0, glow=0, sag=0):
     c = Cv()
     c.rect(7, 3, 2, 12, 'b'); c.rect(8, 3, 1, 12, 'B')
     c.rect(3, 4, 10, 1, 'b'); c.rect(3, 5, 10, 1, 'B')
@@ -717,10 +771,11 @@ def pole(on=False, spark=0, glow=0):
     else: c.px(7, 7, 'K')
     c.outline()
     if on:   # wire stubs droop off the tile edges
-        c.px(0, 3, 'K'); c.px(1, 3, 'K'); c.px(14, 3, 'K'); c.px(15, 3, 'K')
+        c.px(0, 3 + sag, 'K'); c.px(1, 3, 'K'); c.px(14, 3, 'K'); c.px(15, 3 + sag, 'K')
     if spark == 1: sparkle(c, 8, 1, col='c', core='w')
     if spark == 2: dots(c, [(7, 0, 'c'), (10, 1, 'w'), (5, 1, 'c')], None)
-    if spark == 3: c.px(11, 0, 'c')
+    if spark == 3: c.px(11, 0, 'c'); c.px(5, 0, 'l')
+    if spark == 4: c.px(12, 0, 'L')
     return c
 
 def generator(state='off', i=0):
@@ -731,21 +786,23 @@ def generator(state='off', i=0):
     b.rect(2, 7, 11, 6, 'r'); b.rect(2, 12, 11, 1, 'R'); b.rect(2, 7, 11, 1, 'f')
     b.rect(3, 9, 4, 3, 'K')                                      # vent
     for y in (9, 11): b.rect(3, y, 4, 1, 'G')
-    b.rect(8, 9, 4, 2, 'z'); b.px(8 + (2 if state == 'busy' else 1 if state == 'on' else 0), 9, 'y' if state != 'off' else 'G')   # gauge
+    b.rect(8, 9, 4, 2, 'z'); b.px(8 + (2 + (i % 2) if state == 'busy' else 1 + (i % 4 == 2) if state == 'on' else 0), 9, 'y' if state != 'off' else 'G')   # gauge
     b.px(11, 10, {'off': 'R', 'on': 'e', 'busy': 'f'}[state] if not (state == 'busy' and i % 2) else 'y')
     b.rect(10, 4, 2, 3, 'G'); b.rect(10, 4, 2, 1, 'g')            # exhaust
     b.rect(3, 5, 4, 2, 'g'); b.rect(3, 5, 4, 1, 'w')               # fuel cap/handle
     c = c.over(b.shift(shake, -jy))
     c.rect(2, 13, 2, 2, 'K'); c.rect(11, 13, 2, 2, 'K')
     c.outline()
-    if state == 'on':
-        t = i % 4
-        c = c.over(cloud(16, 16, 11 + t * .4, 3 - t * .8, .8 + t * .3, cols=('g', 'G'), edge=None, seed=t, holes=t * .15))
-    if state == 'busy':
-        for k in (0, 3):
-            t = (i + k) % 6
-            c = c.over(cloud(16, 16, 11 + t * .5, 3 - t * .6, 1 + t * .3, cols=('g', 'G') if t > 1 else ('w', 'g'), edge='G' if t < 3 else None, seed=t + k, holes=max(0, t - 2) * .15))
-        if i % 3 == 0: dots(c, [(13, 6, 'y'), (14, 5, 'f')], None)
+    if state == 'on':     # i: 0-7, exhaust puff rises in half steps
+        t = (i % 8) * .5
+        c = c.over(cloud(16, 16, 11 + t * .4, 3 - t * .8, .8 + t * .3, cols=('g', 'G'), edge=None, seed=i, holes=t * .15))
+    if state == 'busy':   # i: 0-7, two puffs half a cycle apart
+        for k in (0, 4):
+            t = ((i + k) % 8) * .75
+            c = c.over(cloud(16, 16, 11 + t * .5, 3 - t * .6, 1 + t * .3, cols=('g', 'G') if t > 1 else ('w', 'g'), edge='G' if t < 3 else None, seed=(i + k) % 8 + k, holes=max(0, t - 2) * .15))
+        if i == 0: dots(c, [(13, 6, 'y'), (14, 5, 'f')], None)
+        if i == 4: dots(c, [(12, 5, 'h'), (14, 4, 'y')], None)
+        if i % 4 == 2: dots(c, [(14, 7, 'f'), (15, 6, 'O')], None)
     return c
 
 def pipe(on=False, i=0):
@@ -756,22 +813,25 @@ def pipe(on=False, i=0):
     if on:
         c.rect(4, 8, 8, 3, 'C'); c.rect(4, 8, 8, 1, 'c')
         for k in range(3):
-            x = 4 + (i * 2 + k * 3) % 8
+            x = 4 + (i + k * 3) % 8
             c.px(x, 9, 'w' if k == 0 else 'l'); c.px(x - 1 if x > 4 else x, 10, 'c')
     c.rect(4, 8, 1, 3, 'K'); c.rect(11, 8, 1, 3, 'K')
     c.outline()
-    if on and i % 4 == 3: c.px(13, 13, 'c')
+    if on and i == 6: c.px(13, 12, 'c')
+    if on and i == 7: c.px(13, 13, 'c')
     return c
 
 def props_sprites():
     p = {}
+    # pole: insulators pulse, wires sway, an occasional arc crackles and fades (8 @8)
+    pq = [(0, 1, 0), (0, 1, 1), (0, 0, 1), (1, 1, 1), (2, 1, 0), (3, 0, 0), (4, 0, 0), (0, 0, 0)]
     p['pole'] = {'off': (1, True, [pole()]),
-                 'on': (6, True, [pole(True, 0, 1), pole(True), pole(True, 0, 1), pole(True, 1, 1), pole(True, 2), pole(True, 3, 1)])}
+                 'on': (8, True, [pole(True, sp_, gl, sg) for (sp_, gl, sg) in pq])}
     p['generator'] = {'off': (1, True, [generator('off')]),
-                      'on': (8, True, [generator('on', i) for i in range(4)]),
-                      'busy': (12, True, [generator('busy', i) for i in range(6)])}
+                      'on': (12, True, [generator('on', i) for i in range(8)]),
+                      'busy': (16, True, [generator('busy', i) for i in range(8)])}
     p['pipe'] = {'off': (1, True, [pipe(False)]),
-                 'on': (8, True, [pipe(True, i) for i in range(4)])}
+                 'on': (16, True, [pipe(True, i) for i in range(8)])}
     return p
 
 # ---------------- UI icons (8x8) ----------------

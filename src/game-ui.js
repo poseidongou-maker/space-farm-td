@@ -197,6 +197,8 @@
       const x0 = px(b.x + 0.5) + 0.5, y0 = py(b.y + 0.5) - 10, x1 = px(b.wireFrom.x + 0.5) + 0.5, y1 = py(b.wireFrom.y + 0.5) - 10;
       ctx.strokeStyle = '#2a1a1a90'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 4, x1, y1); ctx.stroke();
     }
+    // 建物にマウスを乗せた時の「電気・水がどこへ流れるか」(game-help.js)
+    if (SF.help && SF.help.drawBoard) SF.help.drawBoard(ctx, clock, hover, tool);
     // カーソル
     if (hover && G.phase === 'day' && tool) cursor(hover.x, hover.y, G.check(tool, hover.x, hover.y, toolArg) ? '#ff6060' : '#80ff80');
     else if (hover && G.phase !== 'title') cursor(hover.x, hover.y, '#ffffffc0');
@@ -515,24 +517,26 @@
     MN.hideBuildPop();
     const day = G.phase === 'day';
     const tb = $('tools'); tb.innerHTML = '';
-    for (const [id, name, k, ic] of TOOLS) btn(tb, `${I(ic)}${name}<kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id);
+    for (const [id, name, k, ic] of TOOLS) btn(tb, `${I(ic)}${name}<kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id).dataset.tool = id;
     tb.append(Object.assign(document.createElement('span'), { className: 'gap' }));
     for (const [id, name, ic] of CMDS) {
       if (id === 'guard') { btn(tb, `${I(ic)}見張り ${G.guardOn ? 'ON' : 'OFF'}`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn).title = '夜にロボが母屋の近くで敵をパンチする'; continue; }
       const b = btn(tb, `${I(ic)}${name}${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
+      b.dataset.cmd = id;
       if (id === 'night') { b.classList.add('night'); b.onmouseenter = () => (nightHover = true); b.onmouseleave = () => (nightHover = false); }
     }
     const sub = $('sub'); sub.innerHTML = '';
     if (G.phase === 'night') {
       sub.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: '夜の速度' }));
-      C.nightSpeeds.forEach((sp, i) => { btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp).classList.add('spd'); });
+      C.nightSpeeds.forEach((sp, i) => { const b = btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp); b.classList.add('spd'); b.dataset.spd = sp; });
       sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'キー 1〜4 で速度。ワナをクリック/右クリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
-      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k); }
+      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
     } else if (tool === 'build') {
       for (const k of C.buildMenu) {
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
         const b = btn(sub, `${MN.sprite(k, 'mini')}${d.name}<small>${locked ? '未解放' : d.cost + 'C'}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, locked || G.money < d.cost, toolArg === k);
+        b.dataset.b = k;
         b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
       }
     } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool ? '' : '道具を選んで左クリック、またはマスを右クリックでできること一覧。Esc で解除。M で音のオン/オフ。' }));
@@ -580,9 +584,10 @@
     if (G.modalOpen === 'rocket') return;
     if (G.phase === 'title') {
       modal(`<div class="logo">SPACE FARM</div><h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
-        <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button>
-        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
-      onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; });
+        <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button><button class="big howto">あそびかた</button>
+        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
+      onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; if (SF.help) SF.help.onStart(); });
+      onClick('.howto', () => { if (SF.help) SF.help.openIntro(); });
     } else if (G.phase === 'reward' && G.rewardT > 0) {
       modal(null); // 「シーズンクリア」のバナーを見せてから
     } else if (G.phase === 'reward') {
@@ -595,7 +600,7 @@
         <tr><td>生き延びた日数</td><td>${r.days}日</td></tr><tr><td>売上の合計</td><td>${r.sales}C</td></tr>
         <tr><td>倒した敵</td><td>${r.kills}匹(ボス${r.bosses})</td></tr><tr><td>研究ポイント</td><td>${r.research}(日数+ボス×${C.researchPerBoss})</td></tr></table>
         <p class="dim">「研究ポイントで次のランを強化」は未実装メモ。</p><button class="big again">もう一度</button>`, 'over');
-      onClick('.again', () => { modal(null); G.newRun(); lastBar = ''; });
+      onClick('.again', () => { modal(null); G.newRun(); lastBar = ''; if (SF.help) SF.help.onStart(); });
     } else modal(null);
   }
 
@@ -679,7 +684,8 @@
 
   // ---------- 他のファイルから使う UI の窓口 ----------
   SF.ui = {
-    get tool() { return tool; }, get toolArg() { return toolArg; }, get S() { return S; },
+    get tool() { return tool; }, get toolArg() { return toolArg; }, get S() { return S; }, get hover() { return hover; },
+    refresh: () => { lastBar = ''; },
     setTool, cmd, openRocket: rocketModal,
     setPreview: (p) => { preview = p; },
     pulse: (k) => pulse(k, 0),
@@ -701,6 +707,7 @@
       talkTick(dt);
       render(); renderUi(); hud(); talk(); toolbar(); modals(); bgm();
       MN.tip(dt, hover, mouse); MN.updateInfo();
+      if (SF.help && SF.help.frame) SF.help.frame(dt); // チュートリアル・ヒント・まとめカード(game-help.js)
       if (MN.isOpen() && Math.floor(clock * 2) !== Math.floor((clock - dt) * 2)) { /* 値の変化に追従 */ }
     } catch (err) { errors.push(String(err && err.stack || err)); console.error(err); if (errors.length > 50) return; }
     if (Q.get('auto')) document.body.dataset.state = JSON.stringify({ phase: G.phase, day: G.day, hp: G.houseHp, kills: G.kills, money: G.money, enemies: G.enemies.length, nightT: G.nightT, clock, errors });

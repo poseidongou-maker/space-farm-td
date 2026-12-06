@@ -49,7 +49,7 @@
       tilled: 0, planted: 0, // チュートリアル判定用
       robots: [], enemies: [], fx: [], floats: [], projs: [], spawnQueue: [],
       spawnT: 0, nightT: 0, speed: 1, acc: 0, rewardT: 0, guardOn: true, bossAlive: false, bossKilledTonight: false,
-      cloning: false, log: [], tutCur: null, modalOpen: null, told: {}, roarT: 0,
+      cloning: false, log: [], modalOpen: null, told: {}, roarT: 0,
     });
     // 盤面
     G.tiles = [];
@@ -322,17 +322,13 @@
   G.cropValue = (c) => C.crops[c.crop].price * (c.fsm.state === 'ripe' ? 1.2 : c.fsm.state === 'grown' ? 1 : c.fsm.state === 'sprout' ? 0.7 : 0.4);
 
   // ---- チュートリアル(1日目) ----
-  G.tutSteps = [
-    { done: () => G.count('solar') > 0, text: 'ワタシは解説ロボのメモリだメモ。まずは【建設】→ソーラー発電所を建てるメモ!マスを【右クリック】しても建てられるメモ。' },
-    { done: () => G.count('filter') > 0, text: 'ナイスだメモ!次は【建設】→水ろ過装置を【畑の近く】に。水は' + R.waterReach + 'マスまでしか届かないメモ。植えたマスは毎朝 浄水1 を飲むメモ。' },
-    { done: () => G.tilled > 0, text: '【耕す】で荒れ地をふつう土にするメモ。家の近くは最初から耕してあるメモ。' },
-    { done: () => G.planted > 0, text: '【タネまき】でルナカブを植えるメモ。1日で育つ優等生メモ。' },
-    { done: () => false, text: 'いい感じだメモ!APが尽きたら【夜にする】。夜は虫が来るけど、タガヤ1号が見張るメモ!' },
-  ];
+  // 手順・ハイライト・進み方は src/game-help.js(SF.tut)。ここは「チュートリアルが動いていない時」の1日目のあいさつだけ。
   G.tutorial = function () {
-    if (G.day !== 1 || G.phase !== 'day') return;
-    const st = G.tutSteps.find((s) => !s.done());
-    if (st && G.tutCur !== st) { G.tutCur = st; G.say(st.text, 'talk', true); }
+    if (SF.tut && SF.tut.active) return SF.tut.check();
+    if (G.day === 1 && G.phase === 'day' && !G.told.day1) {
+      G.told.day1 = true;
+      G.say('1日目だメモ!電気→水→畑→ワナの順に作ると安心メモ。わからなくなったら右上の【?】(H キー)で説明を見るメモ。');
+    }
   };
 
   // ---- 昼の行動 ----
@@ -840,7 +836,7 @@
   // ゲームの時間は固定ステップ(C.simStep)で進める。夜の速度を上げると1フレームのステップ数が増えるだけなので、
   // 1倍でも16倍でも同じ順番で同じ計算をする(=同じ結果)。演出だけのもの(数字・エフェクト・セリフ)は実時間で進める。
   G.update = function (rawDt) {
-    if (G.phase === 'title') return;
+    if (G.phase === 'title' || G.paused) return; // G.paused: 説明画面を開いている間は止める(game-help.js)
     rawDt = Math.min(0.1, Math.max(0, rawDt));
     // 演出(実時間)
     const fdt = rawDt * Math.min(2, G.phase === 'night' ? G.speed : 1);
@@ -859,7 +855,7 @@
       if (gd.textT <= 0) {
         gd.text = '';
         if (gd.queue.length) G.say(gd.queue.shift());
-        else { if (gd.fsm.state === 'talk' || gd.fsm.state === 'alarm') gd.fsm.send('quiet'); if (G.day === 1 && G.phase === 'day') { G.tutCur = null; G.tutorial(); } }
+        else { if (gd.fsm.state === 'talk' || gd.fsm.state === 'alarm') gd.fsm.send('quiet'); if (G.phase === 'day') G.tutorial(); }
       }
     }
     // ゲームの時間(固定ステップ)

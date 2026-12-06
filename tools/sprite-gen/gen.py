@@ -34,7 +34,9 @@ add('rocket', '出荷ロケット', (16, 32), rocket_sprite())
 for k, lab in (('solar', 'ソーラー発電所'), ('battery', '蓄電池'), ('filter', '水ろ過装置'), ('refinery', '精製機'), ('cloner', 'クローン装置')):
     add(k, lab, (16, 16), facility_sprite(k))
 add('house', '母屋', (32, 32), facility_sprite('house'))
-add('tile', '地面', (16, 16), {k: (1, True, [tile(k)]) for k in ('waste', 'plain', 'rich', 'best', 'path', 'water')})
+_tiles = {k: (1, True, [tile(k)]) for k in ('waste', 'plain', 'rich', 'best', 'path')}
+_tiles['water'] = (4, True, [tile('water', i) for i in range(8)])
+add('tile', '地面', (16, 16), _tiles)
 add('fx', 'エフェクト', (16, 16), fx_sprite())
 add('fx_big', '大エフェクト', (32, 32), fx_big_sprite())
 _pr = props_sprites()

@@ -17,7 +17,7 @@ const sb = { console, Math, JSON, Object, Array, String, Map, Set, Number, Error
   location: { search: process.argv[2] || '' }, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: (f) => { sb._raf = f; },
   document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el(), addEventListener: noop } };
 Object.assign(sb, { addEventListener: noop, innerWidth: 1280, innerHeight: 800 }); vm.createContext(sb); sb.window = sb;
-const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-ui.js'];
+const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-ui.js', 'src/game-help.js'];
 for (const f of files) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
 const SF = sb.SF, G = SF.game, C = SF.CFG, MN = SF.menu;
 const fail = (m) => { console.log('FAIL: ' + m); process.exitCode = 1; };
@@ -153,5 +153,32 @@ function nightRun(speed, seed, fps) {
   for (const [n, o] of [['16x', b], ['8x@20fps', c], ['4x@144fps', d]]) ok(Math.abs(a.power - o.power) < 0.01, `速度の決定性 power ${n}`);
   ok(a.kills > 5 && b.frames * 10 < a.frames, '16倍は1倍より10倍以上速く終わる');
   ok(SF.errors.length === 0, 'エラーなし');
+}
+
+// ---- チュートリアル(game-help.js): 行動するとステップが進み、夜を越すと終わる ----
+{
+  const TUT = SF.tut, HP = SF.help;
+  G.newRun(3); G.phase = 'day';
+  ok(!TUT.active, 'チュートリアルは自動では始まらない(Node / auto)');
+  TUT.start(true);
+  const at = () => TUT.steps[TUT.idx] && TUT.steps[TUT.idx].id;
+  ok(TUT.active && at() === 'solar' && G.guide.sticky, 'チュートリアル開始: ' + at());
+  A('build', 26, 5, 'solar'); ok(at() === 'filter', 'ソーラー → ' + at());
+  A('build', 24, 6, 'filter'); ok(at() === 'till', 'ろ過装置 → ' + at());
+  A('till', 23, 6); ok(at() === 'plant', '耕す → ' + at());
+  A('plant', 23, 6, 'turnip'); ok(at() === 'water', 'タネまき → ' + at());
+  const fl = HP.flowsFor(24, 6); ok(fl && fl.some((f) => f.kind === 'water') && fl.some((f) => f.kind === 'power'), 'ろ過装置の流れ(水・電気): ' + (fl || []).map((f) => f.kind));
+  const fs = HP.flowsFor(26, 5); ok(fs && fs.some((f) => f.kind === 'power'), 'ソーラーの流れ');
+  TUT.skipStep(); ok(at() === 'trap', '水 → ' + at());
+  A('build', 24, 8, 'sprinkler'); if (!G.tile(24, 8).b) console.log('trap build failed:', G.toastMsg, G.money, G.ap);
+  ok(at() === 'night', 'ワナ → ' + at() + ' connected=' + G.tile(24, 8).b.connected);
+  const ft = HP.flowsFor(24, 8); ok(ft && ft.some((f) => f.kind === 'power'), 'ワナへの電線の流れ');
+  G.startNight(); G.tutorial(); ok(at() === 'defend', '夜 → ' + at());
+  G.paused = true; const nt = G.nightT; for (let i = 0; i < 30; i++) frame(); ok(G.nightT === nt, '説明を開いている間は止まる'); G.paused = false;
+  G.setSpeed(16);
+  for (let i = 0; i < 20000 && G.phase === 'night'; i++) frame();
+  for (let i = 0; i < 5; i++) frame();
+  ok(!TUT.active, '朝になったらチュートリアル終了 (phase ' + G.phase + ' day ' + G.day + ')');
+  console.log('tutorial ok: day', G.day, 'phase', G.phase);
 }
 if (SF.errors.length) process.exitCode = 1;

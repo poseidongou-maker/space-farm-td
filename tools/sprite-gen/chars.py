@@ -85,11 +85,12 @@ def robot_sprite(clone):
     # idle: 8 frames, breathe (head sinks/rises), antenna sway lagging, one blink
     idle = []
     hd = [0, 0, 0, 1, 1, 1, 0, 0]
-    an = [0, 0, 0, 0, 1, 0, 0, -1]
+    sw = [0, 0, 0, 0, 1, 1, 1, 0]          # arms settle a beat after the head
+    an = [0, 1, 1, 0, 0, -1, -1, -1]       # antenna sways ahead of the breath
     for i in range(8):
         head = HEAD_BLINK if i == 5 else HEAD
         tip = 'h' if i in (2, 3) else None
-        idle.append(R(hdy=hd[i], ant=an[i], head=head, tip=tip, swing=(hd[i], hd[i])).outline())
+        idle.append(R(hdy=hd[i], ant=an[i], head=head, tip=tip, swing=(sw[i], sw[i])).outline())
     fr['idle'] = (5, True, idle)
     # walk: 8 frames contact/down/pass/up x2, arms counter-swing, antenna lags
     wk = []
@@ -102,6 +103,8 @@ def robot_sprite(clone):
         c = R(legs=legs[i], dy=min(dy, 0), hdy=max(dy, 0), ant=ants[i], swing=sw[i]).outline()
         if i in (0, 4):   # dust kick behind the planted foot
             c.px(2 if i == 0 else 13, 15, 'U')
+        if i in (1, 5):   # ...which drifts out and up a frame later
+            c.px(1 if i == 1 else 14, 14, 'U')
         wk.append(c)
     fr['walk'] = (10, True, wk)
     # work: anticipation -> wind-up -> strike + dirt spray -> recover  (8 frames @12 = .67s)
@@ -110,6 +113,8 @@ def robot_sprite(clone):
            ('down', 1, HEAD_SHUT, 1), ('down', 1, HEAD_SHUT, 2), ('down', 0, HEAD, 3), ('mid', 0, HEAD, 0)]
     for pose, dy, head, spray in seq:
         c = R(arms='left', dy=dy, head=head, ant=(-1 if pose == 'back' else 1 if pose == 'down' else 0)); hoe(c, pose); c.outline()
+        if pose == 'back' and head is HEAD_STRAIN and len(w) == 3:   # held wind-up: blade glints
+            c.px(9, 0, 'w'); c.px(8, 1, 'h')
         if spray == 1:
             sparkle(c, 15, 12, col='h', core='w')
             dots(c, [(13, 11, 'b'), (14, 10, 'B'), (12, 12, 'b'), (11, 13, 'U')], None)
@@ -121,28 +126,35 @@ def robot_sprite(clone):
             c.rect(12, 14, 3, 1, 'B'); c.px(13, 13, 'b')
         w.append(c)
     fr['work'] = (12, False, w)
-    # charge: drooped, battery fills, little bolt flickers
+    # charge: drooped & dozing (slow breath), battery fills step by step, bolt flickers, antenna nods (8 @5)
     ch = []
-    for i in range(6):
-        lvl = min(i // 2, 2)
-        c = R(dy=1, arms='droop', head=HEAD_DIM if i % 3 else HEAD_SHUT, ant=(i % 2) - 0, tip='K' if i % 2 else 'y').outline()
+    lv = [0, 0, 1, 1, 2, 2, 3, 3]
+    br = [0, 1, 1, 0, 0, 1, 1, 0]                     # sleepy breathing: head sinks
+    an = [0, 0, 1, 1, 0, 0, -1, -1]
+    bolt = [1, 0, 2, 0, 1, 2, 0, 2]                   # 0 none / 1 small / 2 big
+    for i in range(8):
+        c = R(dy=1, hdy=br[i], arms='droop', head=HEAD_SHUT if i in (3, 4) else HEAD_DIM, ant=an[i], tip='y' if bolt[i] else 'K').outline()
         b = Cv(); b.rect(12, 1, 3, 5, 'K'); b.px(13, 0, 'K')
-        for j in range(lvl + 1): b.px(13, 4 - j, 'e' if lvl == 2 else 'y')
-        if i % 2 == 0: b.art(1, 0, [".h", "h.", ".h"])
+        for j in range(lv[i] + 1): b.px(13, 4 - j, 'e' if lv[i] == 3 else 'y')
+        if i % 2: b.px(13, 4 - lv[i], 'h')            # the newest cell blinks as it fills
+        if bolt[i] == 1: b.art(1, 1, ["h", "y"])
+        if bolt[i] == 2: b.art(1, 0, [".h", "h.", ".h"])
         c = c.over(b)
-        if i in (2, 5): c.px(2, 4, 'w')
+        if i in (2, 6): c.px(2, 4, 'w')
         ch.append(c)
-    fr['charge'] = (4, True, ch)
+    fr['charge'] = (5, True, ch)
     # guard: fists up, bounce on the spot, visor scanner sweeps
     g = []
     scan = [0, 1, 2, 3, 4, 3, 2, 1]
     for i in range(8):
-        g.append(R(arms='up', head=head_scan(scan[i] + 1), dy=1 if i % 4 in (1, 2) else 0, ant=[0, 1, 0, -1][i % 4]).outline())
+        g.append(R(arms='up', head=head_scan(scan[i] + 1), dy=1 if i % 4 in (1, 2) else 0, ant=[0, 1, 1, 0, -1, -1, 0, 1][i]).outline())
     fr['guard'] = (6, True, g)
-    # punch: wind-up / hit / recoil (7 frames @14 = .5s, < guard interval)
+    # punch: wind-up / smear / hit / impact / recoil / settle (8 frames @16 = .5s, < guard interval)
     p = []
     p.append(R(arms='wind', dx=-1, dy=1, head=HEAD_GUARD, ant=1).outline())
     p.append(R(arms='wind', dx=-2, dy=1, head=HEAD_STRAIN, ant=1).outline())
+    c = R(arms='half', dx=0, head=HEAD_STRAIN, ant=0).outline()          # smear in-between
+    c.px(1, 9, 'g'); c.px(0, 10, 'G'); p.append(c)
     c = R(arms='punch', dx=1, head=HEAD_GUARD, ant=-1).outline()
     c.px(1, 9, 'w'); c.px(0, 9, 'g'); c.px(1, 11, 'g')     # speed lines
     p.append(c)
@@ -150,9 +162,10 @@ def robot_sprite(clone):
     sparkle(c, 15, 9, big=True, col='h', core='w'); p.append(c)
     c = R(arms='half', dx=0, head=HEAD_GUARD, ant=1).outline()
     c.px(15, 7, 'y'); c.px(14, 12, 'y'); c.px(15, 11, 'h'); p.append(c)
-    p.append(R(arms='half', dx=-1, dy=1, head=HEAD_GUARD).outline())
-    p.append(R(arms='up', head=HEAD_GUARD).outline())
-    fr['punch'] = (14, False, p)
+    c = R(arms='half', dx=-1, dy=1, head=HEAD_GUARD, ant=0).outline()
+    c.px(15, 6, 'f'); c.px(15, 13, 'f'); p.append(c)                     # embers drift off
+    p.append(R(arms='up', head=HEAD_GUARD, ant=-1).outline())
+    fr['punch'] = (16, False, p)
     return fr
 
 # ---------------- guide ----------------
@@ -186,25 +199,37 @@ def guide_sprite():
     dys = [0, -1, -2, -2, -2, -1, 0, 0]
     sq = [(1.05, .95), (1, 1.03), (.97, 1.04), (1, 1), (1, 1), (1, 1), (1.03, .97), (1.05, .95)]
     for i in range(8):
-        fl.append(guide(dys[i], sx=sq[i][0], sy=sq[i][1], blink=(i == 4), tip='h' if i in (2, 3) else 'p', fin=1 if i in (2, 3, 4) else 0))
+        fl.append(guide(dys[i], sx=sq[i][0], sy=sq[i][1], blink=(i == 4), tip=['p', 'p', 'h', 'h', 'p', 'p', 'P', 'P'][i],
+                        fin=[0, 1, 1, 1, 1, 0, 0, 0][i]))
     fr['float'] = (6, True, fl)
+    # talk: chatty bob, mouth shapes, speech dots build up, fins flick on emphasis (8 @10)
     t = []
-    for i, m in enumerate((1, 2, 1, 0, 2, 1)):
-        c = guide(-1 if i % 3 else -2, mouth=m, blink=(i == 3))
-        n = i % 3
-        for k in range(n + 1): c.px(12 + k * 2, 2 - k, 'w')
+    mo = [1, 2, 1, 0, 2, 1, 2, 0]
+    dys = [-1, -2, -2, -1, -1, -2, -2, -1]
+    dt = [1, 2, 3, 3, 0, 1, 2, 0]
+    for i in range(8):
+        wide = mo[i] == 2
+        c = guide(dys[i], mouth=mo[i], blink=(i == 3), sx=1.04 if wide else 1, sy=.96 if wide else 1, fin=1 if i in (1, 5) else 0,
+                  tip='h' if i in (1, 2) else 'p')
+        for k in range(dt[i]): c.px(11 + k * 2, 3 - k, 'h' if (i == 3 and k == 2) else 'w')
         t.append(c)
-    fr['talk'] = (8, True, t)
+    fr['talk'] = (10, True, t)
+    # alarm: frantic shake, siren lamp cycles, warning bars/rays alternate, squash on each jolt (8 @12)
     a = []
-    for i, dx in enumerate((-1, 1, -1, 1, 0, 0)):
-        c = guide(-1 - (i % 2), dx=dx, eye='r', mouth=2, tip='r' if i % 2 == 0 else 'w', sx=1.06 if i % 2 else 1, sy=.95 if i % 2 else 1.02)
-        if i % 2 == 0:
-            c.rect(14, 0, 1, 3, 'r'); c.px(14, 4, 'r')
-            c.rect(1, 0, 1, 3, 'r'); c.px(1, 4, 'r')
+    dxs = [-1, 1, -1, 1, 0, -1, 1, 0]
+    tips = ['r', 'f', 'w', 'f', 'r', 'f', 'w', 'f']
+    for i in range(8):
+        j = i % 2
+        c = guide(-1 - j, dx=dxs[i], eye='r', mouth=2 if i % 4 != 3 else 1, tip=tips[i], sx=1.06 if j else 1, sy=.95 if j else 1.02, fin=j)
+        if j == 0:
+            h = 3 if i % 4 == 0 else 2
+            c.rect(14, 0, 1, h, 'r'); c.px(14, h + 1, 'r')
+            c.rect(1, 0, 1, h, 'r'); c.px(1, h + 1, 'r')
         else:
-            c.px(0, 6, 'f'); c.px(15, 6, 'f'); c.px(0, 8, 'f'); c.px(15, 8, 'f')
+            o = 0 if i % 4 == 1 else 1
+            c.px(0, 6 + o, 'f'); c.px(15, 6 + o, 'f'); c.px(0, 8 + o, 'f'); c.px(15, 8 + o, 'f')
         a.append(c)
-    fr['alarm'] = (10, True, a)
+    fr['alarm'] = (12, True, a)
     # happy: squash -> stretch jump -> spin of sparkles -> land squash -> settle (8 @10)
     h = [guide(1, mode='happy', mouth=1, sx=1.18, sy=.82),
          guide(-2, mode='happy', mouth=2, sx=.88, sy=1.14, fin=1),

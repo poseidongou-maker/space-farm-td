@@ -24,6 +24,7 @@ src/core.js       共通ランタイム(描画・ステートマシン・検証)
 src/game-config.js  数値の調整はここだけ(お金・電力・作物・ワナ・敵・ウェーブ・報酬)
 src/game.js       ゲームのルール
 src/game-ui.js    画面・HUD・入力・デバッグパネル
+src/game-help.js  紙芝居・1日目のチュートリアル・ヘルプ画面(H / ?)・説明アニメ
 tools/            開発ツール(tools/README.md に使い方)
 docs/             データ形式、スプライト一覧、設計の要約、プロトタイプの説明
 tests/            自動確認用スクリプト(Node / ヘッドレス Chrome)
@@ -47,6 +48,7 @@ python3 tools/sprite-gen/gen.py   # data/sprites.js と docs/sprite_sheet.png �
 
 ```sh
 node tests/sim.js                    # ゲームを Node 上で数日分まわしてエラーがないか見る
+node tests/tutorial.js               # Playwright で紙芝居→チュートリアル→ヘルプを本物のクリックで確認(/tmp/shots_help に画像)
 node tests/cdp.js "file://$PWD/index.html?auto=full&labels=1" out.png 20000   # ヘッドレス Chrome で動かして画面を保存
 ```
 

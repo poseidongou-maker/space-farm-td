@@ -449,7 +449,7 @@
         h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'plant' || tool === 'build' ? '左クリックで実行(連続で置けます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
       } else if (d.entries.length) {
         if (G.phase === 'day' && !G.check('harvest', hover.x, hover.y)) h += `<div class="tact good">ダブルクリックで収穫</div>`; // 育った作物
-        h += `<div class="tfoot">右クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
+        h += `<div class="tfoot">クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
       }
       tip.innerHTML = h;
       const wasHidden = tip.className === 'hidden';

@@ -700,7 +700,7 @@
     if (G.phase === 'night') {
       sub.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: '夜の速度' }));
       C.nightSpeeds.forEach((sp, i) => { const b = btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp); b.classList.add('spd'); b.dataset.spd = sp; });
-      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'キー 1〜4 で速度。ワナをクリック/右クリックで情報と優先ターゲット。' }));
+      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'キー 1〜4 で速度。ワナをクリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
       for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
     } else if (tool === 'build') {
@@ -710,7 +710,7 @@
         b.dataset.b = k; b.classList.add('bb'); // 値段は右上の札(1行に収める)
         b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
       }
-    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool === 'harvest' ? '育った作物を【ダブルクリック】で収穫。Esc で解除。' : tool ? '' : '道具を選んで左クリック、マスを右クリックでできること一覧。育った作物は【ダブルクリック】で収穫。Esc で解除。M で音。' }));
+    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool === 'harvest' ? '育った作物を【ダブルクリック】で収穫。Esc で解除。' : tool ? '' : 'マスをクリックでできること一覧、道具を選ぶと続けて置ける。育った作物は【ダブルクリック】で収穫。Esc で解除。M で音。' }));
   }
   function btn(parent, html, fn, disabled, on) {
     const b = document.createElement('button'); b.innerHTML = html; b.disabled = !!disabled; if (on) b.classList.add('on');
@@ -776,7 +776,7 @@
     if (G.phase === 'title') {
       modal(`<div class="logo">SPACE FARM</div><h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
         <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button><button class="big howto">あそびかた</button>
-        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>ダブルクリック</kbd> 収穫 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
+        <p class="keys"><kbd>クリック</kbd> できること一覧 <kbd>ダブルクリック</kbd> 収穫 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
       onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; if (SF.help) SF.help.onStart(); });
       onClick('.howto', () => { if (SF.help) SF.help.openIntro(); });
     } else if (G.phase === 'reward' && G.rewardT > 0) {
@@ -859,11 +859,12 @@
       if (done) keepPlacing();
       return;
     }
-    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected() === tl.b) MN.deselect(); else MN.select(tl.b); return; }
+    // 道具を持っていない時は【左クリック】でそのマスのアクションメニューを開く(右クリックでも同じ)
+    if (G.modalOpen) return;
+    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { MN.select(tl.b); MN.open(t.x, t.y, e.clientX, e.clientY); return; }
     if (MN.selected()) MN.deselect();
-    if (G.phase !== 'day') return;
-    if (tl.c) { if (e.detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, e.clientX, e.clientY); }); }
-    else if (G.fixedAt(t.x, t.y) || tl.b) MN.open(t.x, t.y, e.clientX, e.clientY);
+    if (tl.c && G.phase === 'day') { if (e.detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, e.clientX, e.clientY); }); }
+    else MN.open(t.x, t.y, e.clientX, e.clientY);
   });
   cv.addEventListener('dblclick', (e) => {
     clearTimeout(clickWait); clickWait = null;

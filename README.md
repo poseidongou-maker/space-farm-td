@@ -69,5 +69,6 @@ node tests/cdp.js "file://$PWD/index.html?auto=full&labels=1" out.png 20000   # 
 
 ## 絵(pixelcore)について
 
-本番の絵は [pixelcore](https://github.com/xikhar/pixelcore)(MIT)で描く方針です。光を計算するため GPU のあるブラウザで動かします。
-`art/farm-concept-v1.png` は GPU のない環境で描いたため、灯りの照り返しを切ってあります。
+ゲーム本体は GPU を使いません。キャラや地面はドット絵のデータ(`data/sprites.js`)を Canvas 2D で描くので、GPU のないパソコンやスマホ、古めのブラウザでも動きます。
+
+[pixelcore](https://github.com/xikhar/pixelcore)(MIT)は、コンセプト画(`art/`)を描くためだけに使った道具です。光を計算するので GPU が必要ですが、ゲームを遊ぶのには関係ありません。`art/farm-concept-v1.png` は GPU のない環境で描いたため、灯りの照り返しを切ってあります。

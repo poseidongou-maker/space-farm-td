@@ -12,6 +12,17 @@
 | `index.html` | プロトタイプ本体。タイトル → 昼(AP制) → 夜(防衛) → 7日目のボス → 報酬3択 → ゲームオーバーまで一通り遊べる |
 | `tools/index.html` | 開発ツール。スプライトのアニメ確認、状態遷移図、状態とアニメのリンク編集、`states.js` の書き出し |
 
+### スマホで遊ぶ(横持ち)
+
+スマホでも指で遊べます(画面は横向き。縦にすると「横向きにしてね」と出ます)。
+ただし **スマホでは `index.html` を直接(file://)開いても動きません**(スマホのブラウザはフォルダの中のファイルを読めないため)。どれかの方法で http(s) で配ってください。
+
+- **GitHub Pages**(おすすめ): GitHub のリポジトリで Settings → Pages → 「Deploy from a branch」でブランチとフォルダ(`/`)を選ぶと、`https://<ユーザー名>.github.io/<リポジトリ名>/` で遊べます。ビルド不要。
+- **同じ Wi-Fi の PC から**: このフォルダで `python3 -m http.server 8000`(または `npx http-server -p 8000`)を動かし、スマホで `http://<PCのIPアドレス>:8000/` を開く。
+- そのほか Netlify / Cloudflare Pages などの静的サイトの置き場に、フォルダをそのまま置いても動きます。
+
+操作: **タップ** = できること一覧(道具を持っていれば置く)、**ダブルタップ** = 収穫、**長押し** = マスの情報、**✕ しまう** = 道具をしまう。左の列が道具、右の列がコマンド。HUD 右上の四角いボタンで全画面(Android は横向きに固定。iPhone の Safari は全画面にできないので、共有 →「ホーム画面に追加」から開くとアドレスバーなしで遊べます)。
+
 ![昼](docs/screenshot_day.png)
 ![開発ツール](docs/screenshot_tool.png)
 
@@ -49,6 +60,8 @@ python3 tools/sprite-gen/gen.py   # data/sprites.js と docs/sprite_sheet.png �
 ```sh
 node tests/sim.js                    # ゲームを Node 上で数日分まわしてエラーがないか見る
 node tests/tutorial.js               # Playwright で紙芝居→チュートリアル→ヘルプを本物のクリックで確認(/tmp/shots_help に画像)
+node tests/menu.js                   # マスのメニュー・サブメニューを本物のマウス移動で確認
+node tests/mobile.js                 # スマホ(iPhone 13 / Pixel 7 / iPhone SE ほか)のタッチ操作とレイアウト(/tmp/shots_mobile に画像)
 node tests/cdp.js "file://$PWD/index.html?auto=full&labels=1" out.png 20000   # ヘッドレス Chrome で動かして画面を保存
 ```
 

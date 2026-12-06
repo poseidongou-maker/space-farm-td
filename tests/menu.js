@@ -89,8 +89,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const c = await tryPlant(3, 4, 3, '左のマス', '02_submenu_row4_right.png');
   ok(c && !c.left, 'マスが左寄りならサブメニューは右に出る');
   await tryPlant(4, 4, 1, '左のマス2', null);
-  // 建設▶: 斜めに 8 個目(2段目)のカードへ
-  await ev(() => { const G = SF.game; G.tile(20, 12).soil = 1; G.tile(5, 9).soil = 1; G.bver++; });
+  // 建設▶: 斜めに 8 個目(2段目)のカードへ(畑の上には建てられないので、荒れ地のマス)
+  await ev(() => { const G = SF.game; G.tile(20, 12).soil = 0; G.tile(5, 9).soil = 0; G.bver++; });
   for (const [x, y, lab] of [[20, 12, '建設(右のマス)'], [5, 9, '建設(左のマス)']]) {
     await openAt(x, y);
     await diag('build', 7, lab, { shot: null });

@@ -109,6 +109,7 @@
     const airTxt = !s.air ? '× 当たらない' : s.dmg ? '×' + s.antiAir : '○ 遅くする';
     h += `<div class="st">${M.icon('air')}<span>対空</span><b class="${s.antiAir > 1 ? 'ok' : s.antiAir < 1 ? 'ng' : ''}">${airTxt}</b></div>`;
     if (s.pierce) h += `<div class="st">${M.icon('pierce')}<span>貫通</span><b class="ok">装甲-${s.pierce}</b></div>`;
+    if (C.buildings[type].flip) h += `<div class="st flip">${M.sprite('beetle.flip')}<span>弱点</span><b class="ok">ビートルをひっくり返す(${C.beetleFlip.time}秒 装甲0・×${C.beetleFlip.dmgMult})</b></div>`;
     h += `<div class="st">${M.icon('power')}<span>夜の電力</span><b>${s.nightPower}</b></div>`;
     if (b) h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C<small>(投資 ${b.invested}C)</small></b></div>`;
     else h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C</b></div>`;
@@ -124,7 +125,9 @@
   function costHtml(c, err) {
     if (!c) return '';
     let h = '';
-    if (c.ap) h += `<span class="cc ap${c.ap > 1 ? ' far' : ''}">${M.icon('ap')}${c.ap}</span>`;
+    // AP 2(ロボの範囲の外): 赤い AP を2つ重ねて、汗のしずく(大変!)
+    if (c.ap > 1) h += `<span class="cc ap far heavy" title="ロボの作業範囲の外: AP ${c.ap}(大変!)"><span class="ap2">${M.icon('ap')}${M.icon('ap')}</span>${c.ap}<i class="sweat"></i></span>`;
+    else if (c.ap) h += `<span class="cc ap">${M.icon('ap')}${c.ap}</span>`;
     else if (c.free) h += `<span class="cc ap free" title="AP を使わない">${M.icon('ap')}0</span>`;
     if (c.money) h += `<span class="cc mo${G.money < c.money ? ' lack' : ''}">${M.icon('money')}${c.money}</span>`;
     if (c.refund) h += `<span class="cc rf">${M.icon('money')}+${c.refund}</span>`;
@@ -167,7 +170,6 @@
     const t = G.tile(x, y); if (!t) return null;
     const fixed = G.fixedAt(x, y), day = G.phase === 'day';
     const out = { x, y, title: '', sprite: null, rows: [], entries: [] };
-    const far = G.isFar(x, y);
     if (fixed === 'house') {
       out.title = '母屋'; out.sprite = 'house';
       out.rows.push({ ic: 'hp', t: `HP ${G.houseHp}/${G.houseMax}`, cls: G.houseHp < 8 ? 'bad' : '' });
@@ -191,7 +193,7 @@
     }
     if (t.type === 'path') { out.title = '敵の通り道'; out.rows.push({ ic: 'info', t: 'ここには何も置けないメモ。夜は敵がここを通る。' }); out.rows.push({ ic: 'slow', t: `今夜のバッタのにおい範囲: ${G.smellRadius()}マス`, cls: 'bad' }); return out; }
     if (t.type === 'water') { out.title = '池'; out.rows.push({ ic: 'water', t: 'きれいな池。ここには何も置けないメモ。' }); return out; }
-    if (far) out.rows.push({ ic: 'ap', t: `母屋から遠い: 作業は AP+${C.rules.farExtraAp}(収穫は AP 0)`, cls: 'warn' });
+    rangeRows(x, y, out);
     if (t.b) {
       const b = t.b, d = C.buildings[b.type];
       out.title = d.name; out.sprite = b.type;
@@ -220,6 +222,7 @@
         if (b.type === 'refinery') out.entries.push(E({ id: 'refine', label: '精製', icon: 'refine', key: 'F', cost: { ap: 1 }, note: '安い野菜' + C.refine.maxItems + '個まで → 燃料', err: G.checkRefine(), run: () => G.refine() }));
         out.entries.push(actE('demolish', x, y, null, '撤去', 'demolish', 'X'));
       }
+      homeEntries(x, y, out);
       return out;
     }
     if (t.c) {
@@ -230,6 +233,7 @@
       if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: 'タネ+' + ((C.harvestSeeds || 0) + (st === 'ripe' ? cd.ripeSeeds : 0)) }));
       if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネがさらに+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
       if (st === 'seed' || st === 'sprout' || st === 'grown') out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: c.soilAtPlant < cd.soil ? '土を良くして品質アップ' : '土を1段階良くする' }));
+      homeEntries(x, y, out);
       return out;
     }
     // 空き地
@@ -242,15 +246,39 @@
       out.entries.push(E({ id: 'plant', label: 'タネまき', icon: 'plant', key: 'E', sub: 'plant', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
       out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: t.soil < 3 ? C.soilNames[t.soil] + ' → ' + C.soilNames[t.soil + 1] : '' }));
     }
-    out.entries.push(E({ id: 'build', label: '建設', icon: 'build', key: 'B', sub: 'build', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
+    out.entries.push(E({ id: 'build', label: '建設', icon: 'build', key: 'B', sub: 'build', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : t.soil > 0 ? '畑の上には建てられないメモ。' : null }));
+    if (t.soil > 0) out.rows.push({ ic: 'build', t: '畑の上には建てられないメモ(建物・ワナ・柵・電柱は荒れ地に)', cls: 'warn' });
+    homeEntries(x, y, out);
     return out;
   };
+  // ---- ロボの作業範囲 ----
+  // そのマスはどのロボの範囲か(情報カード・メニューの行)
+  function rangeRows(x, y, out) {
+    const bots = G.robots.filter((r) => G.inRange(r, x, y));
+    const act = bots.filter((r) => r.active);
+    if (act.length) out.rows.push({ ic: 'ap', t: `${act.map(G.robotName).join('・')}の範囲: 作業は AP 1`, cls: 'good' });
+    else out.rows.push({ ic: 'ap', t: `ロボの範囲の外: 作業は AP ${1 + C.rules.farExtraAp}(大変!収穫は AP 0)` + (bots.length ? '・' + bots.map(G.robotName).join('・') + 'は充電中' : ''), cls: 'warn heavy' });
+    const here = G.robots.filter((r) => (r.home && r.home.x === x && r.home.y === y) || robotAt(r, x, y));
+    for (const r of here) out.rows.unshift({ ic: 'clone', t: `${G.robotName(r)}` + (r.home && r.home.x === x && r.home.y === y ? 'の持ち場(まわり' + C.rules.robotRadius + 'マスが AP 1)' : 'がいる') + (r.active ? '' : '・充電中'), cls: 'robot' });
+  }
+  const robotAt = (r, x, y) => Math.floor(r.x) === x && Math.floor(r.y - 0.35) === y;
+  M.robotsAt = (x, y) => G.robots.filter((r) => robotAt(r, x, y) || (r.home && r.home.x === x && r.home.y === y));
+  // ロボの持ち場を動かす(ロボのいるマス: 【持ち場を動かす】、空いているマス: 【ロボの持ち場をここに ▶】)
+  function homeEntries(x, y, out) {
+    const day = G.phase === 'day';
+    for (const r of M.robotsAt(x, y)) {
+      const i = G.robots.indexOf(r);
+      out.entries.push(E({ id: 'move-home', label: G.robotName(r) + 'の持ち場を動かす', icon: 'clone', key: 'P', cost: { ap: 0, free: true }, note: '次にクリックしたマスが持ち場(まわり' + C.rules.robotRadius + 'マスが AP 1)', err: day ? null : '昼だけ動かせるメモ。', run: () => ui().setTool && ui().setTool('home', i) }));
+    }
+    if (!G.homeErr(x, y, null) && G.robots.length) out.entries.push(E({ id: 'home', label: 'ロボの持ち場をここに', icon: 'clone', key: 'O', sub: 'home', cost: { ap: 0, free: true }, err: day ? null : '昼だけ動かせるメモ。' }));
+  }
   M.subEntries = function (kind, x, y, parent) {
     if (kind === 'plant') return Object.keys(C.crops).map((k, i) => {
       const c = C.crops[k], ok = soilMatch(G.tile(x, y).soil, k);
       return actE('plant', x, y, k, c.name, 'seed', String(i + 1), { sprite: k, count: G.seeds[k], note: `${c.days}日・${c.price}C・${C.soilNames[c.soil]}${ok ? '' : '(土が合わない)'}`, warn: !ok });
     });
     if (kind === 'build') return C.buildMenu.map((k, i) => actE('build', x, y, k, C.buildings[k].name, 'build', i < 9 ? String(i + 1) : i === 9 ? '0' : '-', { sprite: k, type: k }));
+    if (kind === 'home') return G.robots.map((r, i) => actE('home', x, y, i, G.robotName(r), 'clone', String(i + 1), { note: r.home ? `今の持ち場 (${r.home.x}, ${r.home.y})` + (r.active ? '' : '・充電中') : '', robot: i }));
     if (kind === 'prio') return C.priorities.map(([p, name], i) => E({ id: 'prio-' + p, label: name, icon: 'target', key: String(i + 1), checked: parent.b.priority === p, note: { first: '母屋に一番近い敵', strong: 'HPが一番多い敵', near: 'ワナに一番近い敵' }[p], run: () => G.setPriority(parent.b, p) }));
     return [];
   };
@@ -429,6 +457,8 @@
   function setPreviewFor(e) {
     if (!ui().setPreview) return;
     if (e.type) ui().setPreview({ build: e.type, x: cur.x, y: cur.y });
+    else if (e.robot != null) ui().setPreview({ home: e.robot, x: cur.x, y: cur.y });
+    else if (e.sub === 'home' || e.id === 'move-home') ui().setPreview({ ranges: true });
     else if (e.id === 'plant' || (e.id === 'build' && false)) ui().setPreview({ water: true });
     else if (e.sub === 'build') ui().setPreview({ water: false, power: true });
     else ui().setPreview(null);
@@ -508,10 +538,11 @@
     if (tip.className === 'hidden' || Math.floor(tipT * 4) !== Math.floor((tipT - dt) * 4)) {
       const d = M.entriesFor(hover.x, hover.y); if (!d) return;
       let h = `<div class="th">${d.sprite ? M.sprite(d.sprite) : ''}<b>${d.title}</b></div>`;
-      h += d.rows.slice(0, 5).map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('');
+      h += d.rows.slice(0, 6).map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('');
       if (tool && G.phase === 'day') {
         const err = G.check(tool, hover.x, hover.y, arg), cost = G.cost(tool, hover.x, hover.y, arg);
-        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'plant' || tool === 'build' ? '左クリックで実行(連続で置けます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
+        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'home' ? 'クリックで' + esc(G.robotName(G.robots[arg | 0] || {})) + 'の持ち場をここに(AP なし)' : tool === 'plant' || tool === 'build' ? '左クリックで実行(連続で置けます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
+        if (!err && cost.ap > 1) h += `<div class="tact heavy"><i class="sweat"></i>ロボの範囲の外: 遠くまで歩くので <b>AP ${cost.ap}</b>(大変!)</div>`;
       } else if (d.entries.length) {
         if (G.phase === 'day' && !G.check('harvest', hover.x, hover.y)) h += `<div class="tact good">ダブルクリックで収穫</div>`; // 育った作物
         h += `<div class="tfoot">クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
@@ -526,6 +557,9 @@
       tip.style.left = Math.max(4, x) + 'px'; tip.style.top = Math.max(4, y) + 'px';
     }
   };
+
+  // 持ち場を動かしたら道具をしまう(続けて置く道具ではない)
+  G.on((type) => { if (type === 'robotHome' && ui().tool === 'home' && ui().setTool) ui().setTool(null); });
 
   // ---------- ワナの情報パネル ----------
   let sel = null, selKey = '', selRadarKey = '';

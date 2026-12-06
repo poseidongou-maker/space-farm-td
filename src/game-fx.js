@@ -12,6 +12,7 @@
   let parts = [];      // 盤面の粒子(ピクセル座標)
   let amb = [];        // 環境の粒子(昼は花粉、夜はホタル)。夜の暗さの上に描く
   let banners = [];    // 画面中央の大きな文字 { text, sub, col, t, life, warn }
+  let puffs = [];      // ロボのセリフの吹き出し「ふぅ…」「よいしょ!」 { text, robot, x, y, t, life }
   let budget = 9999;   // 1フレームに出せる粒子の数(夜を速くした時に増えすぎないように)
   let ambT = 0, killTextT = 0;
   FX.slowT = 0;        // スローモーション(実時間の残り秒)
@@ -60,7 +61,7 @@
   // ---------- ゲームのイベント → 演出 ----------
   G.on(function (type, d) {
     switch (type) {
-      case 'newRun': parts = []; coins = []; amb = []; banners = []; FX.rocket = null; FX.slowT = 0; FX.warnT = 0; morningBanner(); break;
+      case 'newRun': parts = []; coins = []; amb = []; banners = []; puffs = []; FX.rocket = null; FX.slowT = 0; FX.warnT = 0; morningBanner(); break;
       case 'morning': if (!d.first) morningBanner(); break;
       case 'night': {
         const boss = G.bossAlive;
@@ -75,8 +76,33 @@
         G.floatText('土+1', d.x + 0.5, d.y - 0.2, '#c8ff80');
         break;
       }
+      // AP 2 の作業(ロボの範囲の外): 「大変だねぇ」。ロボが汗をかいて よろよろ歩き、「ふぅ…」、着いたら「よいしょ!」
+      case 'heavy': {
+        const r = d.robot;
+        FX.shake(1.4, 0.18);
+        if (r) {
+          r.sweatT = 2.6;
+          say(r, pick(['ふぅ…', 'ひぃ…遠いメモ…', 'よっこら…', 'ぜぇ…ぜぇ…']), 1.6);
+          burst(px(r.x), py(r.y) - 12, 5, ['#e8f6ff', '#6ac0ff', '#a8dcf4'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 15, s1: 35, extra: { g: 120, life: 0.6 } });
+        }
+        G.sfx('ui_deny', { volume: 0.25 });
+        break;
+      }
+      case 'flip': { // 甲殻ビートルがひっくり返った: 目がまわる星と光の輪
+        const e = d.e, x = px(e.x), y = py(e.y) - 8;
+        burst(x, y, 10, ['#fff0a0', '#ffd86a', '#ff8a2a', '#ffffff'], { s0: 20, s1: 45, extra: { add: true, life: 0.6, drag: 2 } });
+        part({ kind: 'ring', x, y, col: '#ffe080', life: 0.45, size: 10, add: true });
+        FX.shake(1, 0.12);
+        break;
+      }
       case 'work': {
         const x = px(d.x + 0.5), y = py(d.y + 0.5);
+        if (d.heavy && d.robot) {
+          d.robot.sweatT = Math.max(d.robot.sweatT || 0, 1.2);
+          say(d.robot, pick(['よいしょ!', 'どっこいしょ!', 'ふんっ!']), 1.1);
+          burst(px(d.robot.x), py(d.robot.y) - 13, 6, ['#e8f6ff', '#6ac0ff'], { a0: Math.PI * 1.05, a1: Math.PI * 1.95, s0: 20, s1: 45, extra: { g: 140, life: 0.6 } });
+          FX.shake(1.2, 0.12);
+        }
         if (d.tool === 'till') { burst(x, y - 2, 14, ['#8a5a3a', '#6e4630', '#a5764e', '#c09068'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 20, s1: 55, extra: { g: 160 } }); spriteFx('fx.dust', x, y); }
         else if (d.tool === 'fert') burst(x, y - 3, 12, ['#b0ff80', '#e0a0ff', '#fff3a0'], { a0: Math.PI * 1.2, a1: Math.PI * 1.8, s0: 8, s1: 25, extra: { g: -10, add: true } });
         else if (d.tool === 'plant') { burst(x, y - 2, 6, ['#5a3a22', '#7a5030', '#9adf60'], { a0: Math.PI * 1.2, a1: Math.PI * 1.8, s0: 15, s1: 35, extra: { g: 140 } }); }
@@ -153,6 +179,9 @@
       case 'rocketLand': FX.rocket = { mode: 'down', t: 0, amount: d.amount || 0 }; break;
     }
   });
+  // ロボのセリフの吹き出し(同じロボの古い吹き出しは消す)
+  function say(robot, text, life) { puffs = puffs.filter((p) => p.robot !== robot); puffs.push({ text, robot, x: robot.x, y: robot.y, t: 0, life: life || 1.4 }); }
+  FX.say = say;
   function morningBanner() {
     if (G.phase !== 'day' && G.phase !== 'title') return;
     banner(G.day + '日目の朝', G.isBossDay() ? '今夜は女王イナゴが来るかも…' : 'シーズン' + G.season() + ' ・ 今日も畑をがんばるメモ', '#ffd27a', 2.0);
@@ -175,6 +204,14 @@
     if (FX.flashT > 0) FX.flashT -= dt;
     for (const b of banners) b.t += dt;
     banners = banners.filter((b) => b.t < b.life);
+    for (const p of puffs) p.t += dt;
+    puffs = puffs.filter((p) => p.t < p.life);
+    // 汗をかいているロボ(AP 2 の作業): しずくが飛ぶ
+    for (const r of G.robots) if (r.sweatT > 0) {
+      r.sweatT -= dt;
+      if (Math.random() < dt * 7) part({ x: px(r.x) + rand(-5, 5), y: py(r.y) - 13, vx: rand(-25, 25), vy: rand(-35, -15), g: 160, col: pick(['#e8f6ff', '#6ac0ff', '#a8dcf4']), life: 0.5 });
+      if (G.phase !== 'day') r.sweatT = 0;
+    }
     // 建物が落ちてくる(着地で砂ぼこり)
     for (const b of G.buildings()) if (b.dropT != null && b.dropT < DROP) {
       const before = b.dropT; b.dropT += dt;
@@ -308,9 +345,10 @@
     glow(ctx, px(G.guide.x), py(G.guide.y) - 6, 12, '120,240,255', 0.5 * n);
     for (const r of G.robots) glow(ctx, px(r.x), py(r.y) - 8, 10, '255,220,150', 0.35 * n);
     for (const p of G.projs) glow(ctx, px(p.x), py(p.y) - 6 - p.z * T, 8, p.kind === 'shell' ? '255,150,60' : '120,200,255', 0.6 * n);
+    for (const e of G.enemies) if (e.flipT > 0 && e.hp > 0) glow(ctx, px(e.x), py(e.y) - 4, 12 + Math.sin(clock * 9) * 2, '255,225,120', 0.3 * n); // ひっくり返ったビートル(目がくらんでいる)
     ctx.globalCompositeOperation = 'source-over';
     // 敵の光る目
-    for (const e of G.enemies) if (e.hp > 0) { ctx.globalAlpha = n; ctx.fillStyle = '#ff3040'; const x = px(e.x) + (e.flip ? -3 : 1), y = py(e.y) - (e.kind === 'queen' ? 14 : 8); ctx.fillRect(Math.round(x), Math.round(y), 1, 1); ctx.fillRect(Math.round(x) + 2, Math.round(y), 1, 1); }
+    for (const e of G.enemies) if (e.hp > 0 && !(e.flipT > 0)) { ctx.globalAlpha = n; ctx.fillStyle = '#ff3040'; const x = px(e.x) + (e.flip ? -3 : 1), y = py(e.y) - (e.kind === 'queen' ? 14 : 8); ctx.fillRect(Math.round(x), Math.round(y), 1, 1); ctx.fillRect(Math.round(x) + 2, Math.round(y), 1, 1); }
     ctx.globalAlpha = 1;
   };
   // 弾(ジョウロの水滴・トラクターの砲弾)
@@ -399,6 +437,7 @@
   // 画面中央のバナー(高解像度のいちばん上のキャンバス)
   const JFONT = '"BIZ UDPGothic", "Meiryo", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif';
   FX.drawBanners = function (u, S, clock) {
+    drawPuffs(u, S);
     for (const b of banners) {
       const inK = Math.min(1, b.t / 0.3), outK = Math.max(0, (b.t - (b.life - 0.35)) / 0.35);
       const e = 1 - Math.pow(1 - inK, 3);
@@ -429,6 +468,33 @@
       u.restore();
     }
   };
+
+  // ロボのセリフの吹き出し(高解像度のいちばん上のキャンバス。ロボについていく)
+  function drawPuffs(u, S) {
+    if (!puffs.length) return;
+    const off = FX.offset();
+    u.save();
+    u.textAlign = 'center'; u.textBaseline = 'middle';
+    for (const p of puffs) {
+      const r = p.robot, rx = r ? r.x : p.x, ry = r ? r.y : p.y;
+      const inK = Math.min(1, p.t / 0.12), outK = Math.max(0, (p.t - (p.life - 0.25)) / 0.25);
+      const pop = inK < 1 ? 0.6 + inK * 0.55 : 1.15 - Math.min(0.15, (p.t - 0.12) * 1.5);
+      const X = (px(rx) + off.x) * S, Y = (py(ry) - 24 + off.y - Math.min(4, p.t * 6)) * S;
+      u.globalAlpha = 1 - outK;
+      u.font = `bold ${Math.round(5.4 * S * pop)}px ${JFONT}`;
+      const w = u.measureText(p.text).width + 6 * S, h = 9 * S * pop;
+      u.fillStyle = '#1a1028'; roundRect(u, X - w / 2 - S * 0.7, Y - h / 2 - S * 0.7, w + S * 1.4, h + S * 1.4, h / 2 + S);
+      u.beginPath(); u.moveTo(X - 2 * S, Y + h / 2); u.lineTo(X + 1 * S, Y + h / 2 + 4 * S); u.lineTo(X + 3 * S, Y + h / 2); u.fill();
+      u.fillStyle = '#ffffff'; roundRect(u, X - w / 2, Y - h / 2, w, h, h / 2);
+      u.beginPath(); u.moveTo(X - 1.2 * S, Y + h / 2 - S * 0.5); u.lineTo(X + 0.9 * S, Y + h / 2 + 2.6 * S); u.lineTo(X + 2.2 * S, Y + h / 2 - S * 0.5); u.fill();
+      u.fillStyle = '#2a2040'; u.fillText(p.text, X, Y + S * 0.3);
+    }
+    u.restore();
+  }
+  function roundRect(u, x, y, w, h, r) {
+    r = Math.min(r, h / 2, w / 2);
+    u.beginPath(); u.moveTo(x + r, y); u.arcTo(x + w, y, x + w, y + h, r); u.arcTo(x + w, y + h, x, y + h, r); u.arcTo(x, y + h, x, y, r); u.arcTo(x, y, x + w, y, r); u.closePath(); u.fill();
+  }
 
   // ---------- スプライトの白フラッシュ(被弾) ----------
   const fc = document.createElement('canvas'); fc.width = 64; fc.height = 64;

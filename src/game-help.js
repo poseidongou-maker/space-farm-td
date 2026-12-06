@@ -153,7 +153,7 @@
     const card = (cls, ic, t, lines) => `<div class="ph ${cls}"><div class="pht">${ic}<b>${t}</b></div><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul></div>`;
     return `<div class="phases">` +
       card('morning', '<i class="sunI"></i>', '朝(自動)', ['ロケットが帰ってきたら<b>お金</b>が入る', 'ソーラーが<b>発電</b>、ロボとろ過装置が電力を使う', '作物が<b>浄水1</b>を飲んで1日育つ']) +
-      card('day', I('ap'), '昼(AP制)', ['作業1回で <b>AP 1</b>(遠い場所は+1)', '建てる・耕す・肥料・植える・出荷', '<b>収穫は AP を使わない</b>(遠くても 0)', '育った作物を<b>ダブルクリック</b>=収穫', 'マスを<b>クリック</b>=そこでできること一覧']) +
+      card('day', I('ap'), '昼(AP制)', ['作業1回で <b>AP 1</b>(ロボの作業範囲の外は <b>AP 2</b>)', 'ロボの<b>持ち場</b>はロボをクリック →【持ち場を動かす】(AP 0)', '建てる・耕す・肥料・植える・出荷(<b>畑の上には建てられない</b>)', '<b>収穫は AP を使わない</b>(範囲の外でも 0)', '育った作物を<b>ダブルクリック</b>=収穫', 'マスを<b>クリック</b>=そこでできること一覧']) +
       card('dusk', '<i class="duskI"></i>', '夕方', ['APが0になると日が傾く', '<b>赤い範囲</b>=バッタがにおいで寄ってくる所', '準備ができたら<b>【夜にする】</b>(N)']) +
       card('night', '<i class="moonI"></i>', '夜(リアルタイム)', ['敵が<b>左の入口</b>から道を通ってくる', 'ワナが自動で攻撃。速度 1/4/8/16倍(1〜4キー)', '<b>母屋のHPが0</b>でゲームオーバー']) +
       `</div><div class="phfoot">${I('rocket')}ロケットは燃料3で出発 → 近所市場は<b>1日後</b>・グルメ星は<b>3日後</b>にお金になって帰ってくる。 ${SP('queen.walk', 'mini')}<b>7日ごと</b>に女王イナゴ → 倒すと報酬3択。</div>`;
@@ -168,13 +168,13 @@
     ]) + sec('建物', [
       [SP('solar'), 'ソーラー', '毎朝 電力+' + C.buildings.solar.gen], [SP('battery'), '蓄電池', '電力を貯める'], [SP('filter'), 'ろ過装置', '電気→きれいな水'],
       [SP('pipe'), 'パイプ', '水を遠くへ'], [SP('pole'), '電柱', '電線を遠くへ'], [SP('refinery'), '精製機', '野菜→燃料'],
-      [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く'],
+      [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く・ビートルをひっくり返す'],
     ]) + sec('作物・敵', Object.keys(C.crops).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
-      [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
+      [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('beetle.flip'), 'ビートルの弱点', 'かかし灯台の光でひっくり返る: ' + C.beetleFlip.time + '秒 装甲0・ダメージ×' + C.beetleFlip.dmgMult], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
     ])) + sec('土と しるし', [
       [SP('tile.waste'), '荒れ地', '耕すと ふつう土'], [SP('tile.plain'), 'ふつう土', 'タネがまける'], [SP('tile.rich'), '栄養土', '肥料1回'], [SP('tile.best'), '特上土', '肥料2回'],
       [I('harvest'), '収穫', '育った作物をダブルクリック(AP 0)'],
-      [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
+      [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('bot'), 'ロボの範囲', '点線の四角。中の作業は AP 1、外は AP 2'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
     ]);
   }
   const TABS = [['loop', 'ゲームの流れ'], ['flow', '資源のながれ'], ['phase', '1日の流れ'], ['icons', 'アイコン']];
@@ -221,13 +221,13 @@
   }
   const nearPath = (x, y) => G.pathPts.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) === 1);
   const SPOTS = {
-    // 遠い場所(AP+1)は選ばない
+    // ロボの範囲の外(AP 2)は選ばない。ワナは畑の上には建てられない
     till: () => bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil === 0 && G.watered(x, y) && !G.isFar(x, y), (x, y) => G.houseDist(x, y) + (nearPath(x, y) ? 3 : 0)),
     plant: () => bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil > 0 && G.watered(x, y), (x, y) => G.houseDist(x, y) + (nearPath(x, y) ? 2 : 0)) ||
       bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil > 0, (x, y) => G.houseDist(x, y)),
     sprinkler: () => {
       const crops = G.crops();
-      return bestTile((x, y) => freeSoil(x, y) && nearPath(x, y) && G.powered(x, y), (x, y) => (crops.length ? Math.min(...crops.map((c) => dist(c.x, c.y, x, y))) : G.houseDist(x, y)) + (G.isFar(x, y) ? 5 : 0));
+      return bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil === 0 && nearPath(x, y) && G.powered(x, y), (x, y) => (crops.length ? Math.min(...crops.map((c) => dist(c.x, c.y, x, y))) : G.houseDist(x, y)) + (G.isFar(x, y) ? 5 : 0));
     },
   };
   const BTN = (sel, label) => ({ sel, label });
@@ -266,11 +266,11 @@
       target: () => { const f = filterTile(); return f ? { tile: f, label: 'ろ過装置にマウスを乗せる' } : {}; },
       text: 'となりは【水ろ過装置】メモ。電気で浄水を作って、' + R.waterReach + 'マス以内(青い範囲)の畑に【自動で】水やりするメモ。マウスを乗せて水の流れを見るメモ!', nodim: true, dropTool: true },
     { id: 'till', name: '耕す', ap: true, base: () => G.tilled, done: (b) => G.tilled > b, target: toolTarget('till', null, '耕す'),
-      text: 'つぎは【土】。荒れ地はカチカチで植えられないメモ。【耕す】で ふつう土 にするメモ!(家の近くは最初から耕してあるメモ)' },
+      text: 'つぎは【土】。荒れ地はカチカチで植えられないメモ。【耕す】で ふつう土 にするメモ!(家の近くは最初から耕してあるメモ)道具を持つと、タガヤ1号の【作業範囲】(オレンジの点線の四角)が出るメモ。中は AP 1、外は遠いので AP 2 メモ。' },
     { id: 'plant', name: 'タネをまく', ap: true, base: () => G.planted, done: (b) => G.planted > b, target: toolTarget('plant', 'turnip', 'タネまき'),
       text: '【タネまき】で【ルナカブ】を青い範囲(水が届く畑)に植えるメモ。1日で育つ優等生メモ。道具はそのままだから、続けてクリックすれば何マスでもまけるメモ(Esc / 右クリックでやめる)。育ったら【ダブルクリック】で収穫メモ(収穫は AP を使わないメモ)!' },
     { id: 'trap', name: 'ワナを置く', ap: true, base: () => connectedTraps(), done: (b) => connectedTraps() > b, target: buildTarget('sprinkler'),
-      text: '夜は虫が来るメモ!【ジョウロ砲】を道のそばに置くメモ。ワナは【電線】がないと動かないメモ。電源から' + C.wireRange + 'マス以内(黄色い点線)なら電線が自動でつながるメモ!建設も続けて置けるメモ。' },
+      text: '夜は虫が来るメモ!【ジョウロ砲】を道のそばに置くメモ。ワナは【電線】がないと動かないメモ。電源から' + C.wireRange + 'マス以内(黄色い点線)なら電線が自動でつながるメモ!建物は【畑の上には建てられない】から、荒れ地に置くメモ。建設も続けて置けるメモ。' },
     { id: 'night', name: '夜にする', base: () => 0, done: () => G.phase !== 'day', target: () => BTN('[data-cmd="night"]', '【夜にする】をクリック'),
       dropTool: true, text: 'じゅんび完了メモ!APが残っていても大丈夫。【夜にする】を押すメモ。夜は作業できないけど、ワナとタガヤ1号が守るメモ!' },
     { id: 'defend', name: '夜を見守る', night: true, base: () => G.day, done: (b) => G.phase !== 'night' && G.day > b || G.phase === 'over' || G.phase === 'reward',
@@ -596,6 +596,10 @@
       case 'fertile': hint('fertile', '倒れた敵で土が肥えた!', [d.x, d.y]); break;
       case 'fenceHit': hint('fenceHit', '柵をかじってる!止まってる今がチャンス', [d.b.x, d.b.y]); break;
       case 'fenceBreak': hint('fenceBreak', '柵がこわれた…昼にまた建てるメモ', [d.b.x, d.b.y]); break;
+      case 'spawn': if (d.e && d.e.kind === 'beetle') hint('beetle', 'かたいビートル!弱点はかかし灯台の光', () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'flip': hint('flip', 'ひっくり返った!今なら装甲0・ダメージ×' + C.beetleFlip.dmgMult, () => (d.e.hp > 0 ? [d.e.x - 0.5, d.e.y - 1] : null)); break;
+      case 'heavy': hint('heavy', 'ロボの範囲の外は AP 2…持ち場を動かすと楽メモ', [d.x, d.y]); break;
+      case 'robotHome': hint('robotHome', 'ここが新しい持ち場!まわりは AP 1', [d.x, d.y]); break;
       case 'morning': {
         if (!d.first && (!AUTO || Q.has('cards'))) queueCard(morningCard(), 2.1);
         night = null;

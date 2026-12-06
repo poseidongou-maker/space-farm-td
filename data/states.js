@@ -36,9 +36,10 @@ SF.data.states = {
   "enemy": {
     "label": "敵", "variants": ["bug", "beetle", "crow", "queen"], "initial": "walk",
     "states": {
-      "walk": { "anim": "*.walk", "note": "移動", "on": { "reach": "eat", "hurt": "hit", "kill": "die" } },
-      "eat":  { "anim": "*.eat",  "note": "作物を食べる・母屋を攻撃", "on": { "full": "walk", "hurt": "hit", "kill": "die" } },
-      "hit":  { "anim": "*.hit",  "note": "被弾", "on": { "done": "walk", "kill": "die" }, "auto": "done" },
+      "walk": { "anim": "*.walk", "note": "移動", "on": { "reach": "eat", "hurt": "hit", "kill": "die", "dazzle": "flip" } },
+      "eat":  { "anim": "*.eat",  "note": "作物を食べる・母屋を攻撃", "on": { "full": "walk", "hurt": "hit", "kill": "die", "dazzle": "flip" } },
+      "hit":  { "anim": "*.hit",  "note": "被弾", "on": { "done": "walk", "kill": "die", "dazzle": "flip" }, "auto": "done" },
+      "flip": { "anim": "beetle.flip", "note": "ひっくり返ってジタバタ(甲殻ビートルだけ。かかし灯台の光で目がくらむ。装甲0・ダメージ×1.5)", "on": { "recover": "walk", "kill": "die" } },
       "die":  { "anim": "*.die",  "note": "倒れる", "on": { "done": "dead" }, "auto": "done" },
       "dead": { "anim": null, "note": "消える(肥しになる)", "on": {} }
     }

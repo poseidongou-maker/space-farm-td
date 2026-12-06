@@ -25,6 +25,50 @@
   window.addEventListener('error', (e) => { errors.push(String(e.message)); });
   const sfx = (n, o) => G.sfx(n, o);
 
+  // ---------- タッチの画面(スマホ・タブレット) ----------
+  // touchMode: 指で遊ぶ(キーの札を消す・✕ボタン・文言をタップ向けに)。指が画面に触れたら自動でオンになる。?touch=1 / ?touch=0 で強制。
+  // mob: 横長の小さい画面のレイアウト(盤面を最大に、道具は左の列・コマンドは右の列)。タッチで短辺 700px 以下、または ?mobile=1。
+  const TQ = Q.get('touch'), MQ = Q.get('mobile');
+  let touchMode = TQ === '1' || MQ === '1' || (TQ !== '0' && !!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches));
+  let lastTouchT = -1e9, mob = false;
+  const html = document.documentElement;
+  // マウス向けの文言 → タップ向け(画面に出す時に置きかえる)
+  const TOUCH_WORDS = [
+    [/Esc\s*\/\s*右クリックで(解除|やめる)/g, '✕ボタンで$1'], [/Esc\s*で解除/g, '✕ボタンで解除'], [/Esc\s*\/\s*右クリック/g, '✕ボタン'],
+    [/クリック\s*\/\s*スペースで/g, 'タップで'], [/ダブルクリック/g, 'ダブルタップ'], [/[左右]クリック/g, 'タップ'], [/クリック/g, 'タップ'],
+    [/建物にマウスを乗せると性能/g, '建物を長押しすると性能'], [/にマウスを乗せると/g, 'をタップすると'], [/にマウスを乗せて/g, 'をタップして'], [/にマウスを乗せる/g, 'をタップする'], [/マウスを乗せると/g, 'タップすると'], [/マウスを乗せて/g, 'タップして'], [/マウスを乗せる/g, 'タップする'],
+    [/\s*M\s*で音。/g, ''],
+    [/\s*[((]H\s*キー[))]/g, ''], [/\s*[((]H\s*キー\s*\/\s*/g, '('],
+  ];
+  function touchText(s) { if (!s || !/クリック|マウス|Esc|M で音|H\s*キー/.test(s)) return s; for (const [a, b] of TOUCH_WORDS) s = s.replace(a, b); return s; }
+  // 画面のどこに出た文字も置きかえる(メニュー・情報カード・ヘルプ・チュートリアル・サイコロ)。タッチの時だけ
+  let wordObs = null;
+  function fixText(node) {
+    if (node.nodeType === 3) { const v = node.nodeValue, w = touchText(v); if (w !== v) node.nodeValue = w; return; }
+    if (node.nodeType !== 1 || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+    const tw = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); let n;
+    while ((n = tw.nextNode())) { const v = n.nodeValue, w = touchText(v); if (w !== v) n.nodeValue = w; }
+  }
+  function watchWords() {
+    if (wordObs || !window.MutationObserver) return;
+    fixText(document.body);
+    wordObs = new MutationObserver((list) => { for (const m of list) { if (m.type === 'characterData') fixText(m.target); else m.addedNodes.forEach(fixText); } });
+    wordObs.observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
+  // ボタンの「マウスを乗せた時」: マウスでは今までどおり、タッチでは長押しで(タップのあとの互換 mouseenter では出さない)
+  function hov(el, enter, leave) {
+    el._lpEnter = enter; el._lpLeave = leave;
+    el.onmouseenter = (e) => { if (!fromTouchT()) enter(e); };
+    el.onmouseleave = (e) => { if (!fromTouchT()) leave(e); };
+  }
+  const fromTouchT = () => performance.now() - lastTouchT < 700;
+  function setTouch(on) {
+    if (touchMode === on && html.classList.contains('touch') === on) return;
+    touchMode = on; html.classList.toggle('touch', on);
+    if (on) watchWords();
+    lastBar = ''; resize();
+  }
+
   // ---------- 座標 ----------
   const px = (x) => Math.round(x * T);
   const py = (y) => Math.round(C.TOP + y * T + 7);
@@ -285,13 +329,47 @@
       const a = 0.5 + 0.5 * Math.sin(clock * 4);
       region(smellCover(), `rgba(255,50,70,${0.12 + 0.06 * a})`, `rgba(255,120,120,${0.6 + 0.35 * a})`, true);
     }
-    // 遠い場所(AP+1)の境界
-    if (day && tool && tool !== 'harvest') region((x, y) => G.isFar(x, y), 'rgba(0,0,0,0.10)', 'rgba(255,255,255,0.35)', true);
+    // ロボの作業範囲(範囲の外は AP 2)
+    robotRanges(day);
     // ワナの射程
     if (at && kind === 'trap') { const st = G.trapStats(b, 1); rangeCircle(at.x + 0.5, at.y + 0.5, st.range + 0.5, '#80ff80c0', 'rgba(128,255,128,0.08)'); }
     const sel = MN.selected();
     if (sel) { const st = G.trapStats(sel.type, sel.lv); rangeCircle(sel.x + 0.5, sel.y + 0.5, st.range + 0.5, '#ffe080', 'rgba(255,224,128,0.10)'); }
     if (hb && hb !== sel && hb.fsm && hb.fsm.entityId === 'trap') { const st = G.trapStats(hb.type, hb.lv); rangeCircle(hb.x + 0.5, hb.y + 0.5, st.range + 0.5, '#ffffffa0', 'rgba(255,255,255,0.06)'); }
+  }
+  // ロボの作業範囲(持ち場から robotRadius マスの四角。中は AP 1、外は AP 2)。
+  // 道具を持っている時は全部のロボ、道具なしでロボ(か持ち場)にマウスを乗せた時はそのロボだけ。
+  // 持ち場を動かす道具(tool 'home')・メニューのプレビューでは、マウスの位置に新しい範囲を点滅で重ねる
+  const BOT_COL = [['255,170,60', '255,200,110'], ['120,220,255', '170,235,255'], ['200,150,255', '220,190,255'], ['120,255,160', '170,255,200']];
+  function robotRanges(day) {
+    if (!day || !G.robots.length) return;
+    const hoverBots = !tool && hover ? MN.robotsAt(hover.x, hover.y) : [];
+    const all = (tool && tool !== 'harvest') || (preview && preview.ranges);
+    const homeBot = tool === 'home' ? G.robots[toolArg] : preview && preview.home != null ? G.robots[preview.home] : null;
+    const homeAt = tool === 'home' ? hover : preview && preview.home != null ? preview : null;
+    if (!all && !hoverBots.length && !homeBot) return;
+    const Rr = C.rules.robotRadius;
+    const sq = (hx, hy) => (x, y) => Math.max(Math.abs(x - hx), Math.abs(y - hy)) <= Rr;
+    if (all) region((x, y) => G.isFar(x, y), 'rgba(16,0,24,0.16)', null); // 範囲の外(AP 2)はうすく暗く
+    for (const r of all || homeBot ? G.robots : hoverBots) {
+      if (!r.home) continue;
+      const moving = homeBot === r && homeAt, [fill, edge] = BOT_COL[G.robots.indexOf(r) % BOT_COL.length], a = r.active ? 1 : 0.4;
+      region(sq(r.home.x, r.home.y), `rgba(${fill},${(moving ? 0.04 : 0.11) * a})`, `rgba(${edge},${(moving ? 0.35 : 0.9) * a})`, true);
+      homeMark(r.home.x, r.home.y, edge, moving ? 0.4 : a);
+    }
+    if (homeBot && homeAt) {
+      const [fill, edge] = BOT_COL[G.robots.indexOf(homeBot) % BOT_COL.length];
+      region(sq(homeAt.x, homeAt.y), `rgba(${fill},0.17)`, `rgba(${edge},${0.6 + 0.4 * Math.sin(clock * 6)})`, true);
+      homeMark(homeAt.x, homeAt.y, edge, 1);
+    }
+  }
+  // 持ち場のしるし(足元の線と小さな旗)
+  function homeMark(x, y, rgb, a) {
+    const X = x * T + T / 2, Y = C.TOP + y * T + T - 3;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#1a1028'; ctx.fillRect(X - 5, Y - 1, 10, 3); ctx.fillRect(X + 3, Y - 10, 1, 9);
+    ctx.fillStyle = `rgb(${rgb})`; ctx.fillRect(X - 4, Y, 8, 1); ctx.fillRect(X + 4, Y - 10, 4, 3);
+    ctx.globalAlpha = 1;
   }
   // マスのカーソル(四隅のかぎ)
   function cursor(x, y, col) {
@@ -320,14 +398,7 @@
       ctx.strokeStyle = '#6aa8e0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y0 - 0.5); ctx.lineTo(x1, y0 - 0.5); ctx.lineTo(x1, y1); ctx.stroke();
     }
     overlays();
-    // 電線
-    ctx.lineWidth = 1;
-    for (const b of G.buildings()) if (b.wireFrom && b.type !== 'pipe') {
-      const x0 = px(b.x + 0.5) + 0.5, y0 = py(b.y + 0.5) - 10, x1 = px(b.wireFrom.x + 0.5) + 0.5, y1 = py(b.wireFrom.y + 0.5) - 10;
-      ctx.strokeStyle = '#2a1a1a90'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 4, x1, y1); ctx.stroke();
-    }
-    // 建物にマウスを乗せた時の「電気・水がどこへ流れるか」(game-help.js)
-    if (SF.help && SF.help.drawBoard) SF.help.drawBoard(ctx, clock, hover, tool);
+    // 電線と「電気・水がどこへ流れるか」は盤面のいちばん上(drawFlowTop。建物・作物・ロボ・影より上、UI のパネルより下)
     // カーソル
     if (hover && G.phase === 'day' && tool) cursor(hover.x, hover.y, G.check(tool, hover.x, hover.y, toolArg) ? '#ff6060' : '#80ff80');
     else if (hover && G.phase !== 'title') cursor(hover.x, hover.y, '#ffffffc0');
@@ -347,7 +418,7 @@
     items.sort((a, b) => a[0] - b[0]);
     for (const [, fn] of items) fn();
     const bots = G.robots.slice().sort((a, b) => a.y - b.y);
-    for (const r of bots) drawFsm(r.fsm, px(r.x), py(r.y), r.flip);
+    for (const r of bots) drawRobot(r);
     drawGuide();
     FX.drawProjs(ctx);
     // エフェクト(スプライト)
@@ -359,10 +430,31 @@
     FX.drawGrade(ctx);
     FX.drawLights(ctx, clock);
     FX.drawAmbient(ctx, clock);
+    drawFlowTop();
     FX.drawAlert(ctx, clock);
     ctx.restore();
     vctx.imageSmoothingEnabled = false;
     vctx.drawImage(low, 0, 0, cv.width, cv.height);
+  }
+  // 電線と、建物にマウスを乗せた時の「電気・水がどこへ流れるか」(game-help.js)。盤面のいちばん上に描く
+  function drawFlowTop() {
+    ctx.lineWidth = 1;
+    for (const b of G.buildings()) if (b.wireFrom && b.type !== 'pipe') {
+      const x0 = px(b.x + 0.5) + 0.5, y0 = py(b.y + 0.5) - 10, x1 = px(b.wireFrom.x + 0.5) + 0.5, y1 = py(b.wireFrom.y + 0.5) - 10;
+      ctx.strokeStyle = '#2a1a1aa0'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 4, x1, y1); ctx.stroke();
+    }
+    if (SF.help && SF.help.drawBoard) SF.help.drawBoard(ctx, clock, hover, tool);
+  }
+  // ロボ。AP 2 の作業(範囲の外)の間は、汗をかいて よろよろ・ぜえぜえ(game-fx.js が汗と「ふぅ…」を出す)
+  function drawRobot(r) {
+    let x = px(r.x), y = py(r.y);
+    if (r.sweatT > 0) { const k = Math.min(1, r.sweatT); x += Math.round(Math.sin(clock * 17) * 1.2 * k); y += Math.round(Math.abs(Math.sin(clock * 9)) * 1.2 * k); }
+    drawFsm(r.fsm, x, y, r.flip);
+    if (r.sweatT > 0) { // 顔が赤い・汗のしずく
+      const k = Math.floor(clock * 6) % 2, sx = r.flip ? x - 6 : x + 5;
+      ctx.fillStyle = '#ff7070a0'; ctx.fillRect(x - 3, y - 7, 2, 1); ctx.fillRect(x + 2, y - 7, 2, 1);
+      ctx.fillStyle = '#e8f6ff'; ctx.fillRect(sx, y - 13 + k, 1, 1); ctx.fillStyle = '#6ac0ff'; ctx.fillRect(sx, y - 12 + k, 1, 2); ctx.fillRect(sx - 1, y - 11 + k, 1, 1);
+    }
   }
   // 影のパス(地面の上、エンティティの前)
   // 柵: となりの柵とつながる形(N1 E2 S4 W8)と、こわれ具合(0〜2)
@@ -553,7 +645,7 @@
   hudEl.innerHTML =
     `<div class="hrow">` +
     `<div class="chip day" data-k="day"><i class="sun"></i><b class="v">1日目</b><span class="sub"></span><span class="boss hidden">ボスの日</span></div>` +
-    `<div class="chip" data-k="ap" title="行動ポイント。作業1回で1(遠い場所は+1)">${I('ap')}<span class="pips"></span><b class="v">0</b><span class="u"></span></div>` +
+    `<div class="chip" data-k="ap" title="行動ポイント。作業1回で1(ロボの作業範囲の外は2)">${I('ap')}<span class="pips"></span><b class="v">0</b><span class="u"></span></div>` +
     `<div class="chip" data-k="money" title="お金">${I('money')}<b class="v">0</b><span class="u">C</span></div>` +
     `<div class="chip" data-k="power" title="電力(蓄え/上限)">${I('power')}<b class="v">0</b><span class="u"></span><span class="bar"><i></i></span><small></small></div>` +
     `<div class="chip" data-k="water" title="浄水(植えたマスは毎朝1ずつ飲む)">${I('water')}<b class="v">0</b><small></small></div>` +
@@ -600,8 +692,14 @@
     dc.querySelector('.boss').classList.toggle('hidden', !G.isBossDay());
     // AP の丸
     const pips = chips.ap.querySelector('.pips'), n = Math.min(12, G.apMax);
-    const ph = Array.from({ length: n }, (_, i) => `<i class="${i < G.ap ? 'on' : ''}"></i>`).join('');
+    // AP 2 の作業(ロボの範囲の外): 減った2つの丸が赤くなって、重そうにずり落ちる(game.css の .pips i.hv)
+    const hvq = G.heavy && G.heavy.seq;
+    if (hvq && hud.hvSeq !== hvq) { hud.hvSeq = hvq; hud.hvT = clock; }
+    const hv = hvq && G.phase === 'day' && clock - hud.hvT < 1.1 ? G.heavy : null;
+    const hv0 = hv ? Math.min(hv.left, n - hv.ap) : -1, on = hv ? Math.min(G.ap, hv0) : G.ap; // 丸が12個を超える時も、最後の2つで見せる
+    const ph = Array.from({ length: n }, (_, i) => `<i class="${i < on ? 'on' : hv && i >= hv0 && i < hv0 + hv.ap ? 'hv' : ''}"></i>`).join('');
     if (pips.innerHTML !== ph) pips.innerHTML = ph;
+    chips.ap.classList.toggle('heavy', !!hv);
     setChip('ap', G.ap, { text: String(G.ap) }); chips.ap.querySelector('.u').textContent = '/' + G.apMax;
     chips.ap.classList.toggle('warn', G.phase === 'day' && G.ap === 0);
     setChip('money', G.money);
@@ -632,7 +730,7 @@
     // トースト
     const toast = $('toast');
     if (G.toastT > 0) {
-      if (toast.dataset.seq !== String(G.toastSeq)) { toast.dataset.seq = String(G.toastSeq); toast.textContent = G.toastMsg; toast.className = 'show ' + (G.toastKind || 'info'); void toast.offsetWidth; toast.classList.add('anim'); }
+      if (toast.dataset.seq !== String(G.toastSeq)) { toast.dataset.seq = String(G.toastSeq); toast.textContent = touchMode ? touchText(G.toastMsg) : G.toastMsg; toast.className = 'show ' + (G.toastKind || 'info'); void toast.offsetWidth; toast.classList.add('anim'); }
     } else if (toast.className.indexOf('show') >= 0) toast.className = '';
   }
 
@@ -642,7 +740,7 @@
   function talk() {
     const gd = G.guide, el = $('talk'), tt = $('talkText');
     if (gd.seq !== talkSeq) { talkSeq = gd.seq; typed = 0; lastBlip = 0; }
-    const text = gd.text || '';
+    const text = touchMode ? touchText(gd.text || '') : gd.text || '';
     const n = Math.min(text.length, Math.floor(typed));
     const shown = text ? text.slice(0, n) : '';
     if (tt.dataset.v !== shown) { tt.dataset.v = shown; tt.innerHTML = shown.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/【([^】]+)】/g, '<b>【$1】</b>') + (n < text.length ? '<span class="caret"></span>' : ''); }
@@ -693,34 +791,38 @@
 
   // ---------- ツールバー ----------
   const TOOLS = [['till', '耕す', 'Q', 'till'], ['fert', '肥料', 'W', 'fertilizer'], ['plant', 'タネまき', 'E', 'plant'], ['harvest', '収穫', 'R', 'harvest'], ['build', '建設', 'B', 'build']];
+  // スマホの縦の列(.mob)では短い名前を出す(button の data-short → CSS の ::after)
+  const SHORT = { till: '耕す', fert: '肥料', plant: 'タネ', harvest: '収穫', build: '建設', rocket: '出荷', refine: '精製', clone: 'クローン', buyfert: '肥料購入', guard: '見張り', night: '夜にする' };
   const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['guard', '', 'attack'], ['night', '夜にする', 'night']];
   let lastBar = '';
   function toolbar() {
     // 夜はお金(撃破の賞金で何度も変わる)をキーに入れない: 作り直すとクリック中のボタンが入れ替わり、速度ボタンのクリックが消える
-    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds)].join('|');
+    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds), touchMode].join('|');
     if (key === lastBar) return; lastBar = key;
     MN.hideBuildPop();
     const day = G.phase === 'day';
     const tb = $('tools'); tb.innerHTML = '';
-    for (const [id, name, k, ic] of TOOLS) btn(tb, `${I(ic)}${name}<kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id).dataset.tool = id;
+    for (const [id, name, k, ic] of TOOLS) { const b = btn(tb, `${I(ic)}<span class="tl">${name}</span><kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id); b.dataset.tool = id; b.dataset.short = SHORT[id]; }
+    // タッチ: 右クリック / Esc の代わりに、道具をしまう ✕ ボタン
+    if (touchMode) { const b = btn(tb, '<i class="ic xic">✕</i><span class="tl">しまう</span>', () => setTool(null), !day || !tool, false); b.dataset.cmd = 'cancel'; b.dataset.short = 'しまう'; b.classList.add('cancel'); if (tool) b.classList.add('armed'); }
     tb.append(Object.assign(document.createElement('span'), { className: 'gap' }));
     // 連続で置ける案内(下の段は建物のボタンでいっぱいなので、盤面の下に小さな札で出す)
     let ch = $('chainTip');
     if (!ch) { ch = Object.assign(document.createElement('div'), { id: 'chainTip' }); $('stage').append(ch); }
     const chain = day && (tool === 'plant' || tool === 'build');
-    if (chain) { const nm = tool === 'plant' ? (C.crops[toolArg] || {}).name : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除`; }
+    if (chain) { const nm = tool === 'plant' ? (C.crops[toolArg] || {}).name : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除'); }
     ch.className = chain ? 'chain show' : 'chain';
     for (const [id, name, ic] of CMDS) {
-      if (id === 'guard') { btn(tb, `${I(ic)}見張り ${G.guardOn ? 'ON' : 'OFF'}`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn).title = '夜にロボが母屋の近くで敵をパンチする'; continue; }
-      const b = btn(tb, `${I(ic)}${name}${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
-      b.dataset.cmd = id;
-      if (id === 'night') { b.classList.add('night'); b.onmouseenter = () => (nightHover = true); b.onmouseleave = () => (nightHover = false); }
+      if (id === 'guard') { const g = btn(tb, `${I(ic)}<span class="tl">見張り ${G.guardOn ? 'ON' : 'OFF'}</span>`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn); g.title = '夜にロボが母屋の近くで敵をパンチする'; g.dataset.cmd = 'guard'; g.dataset.short = '見張り' + (G.guardOn ? 'ON' : 'OFF'); continue; }
+      const b = btn(tb, `${I(ic)}<span class="tl">${name}</span>${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
+      b.dataset.cmd = id; b.dataset.short = SHORT[id];
+      if (id === 'night') { b.classList.add('night'); hov(b, () => (nightHover = true), () => (nightHover = false)); }
     }
     const sub = $('sub'); sub.innerHTML = '';
     if (G.phase === 'night') {
       sub.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: '夜の速度' }));
       C.nightSpeeds.forEach((sp, i) => { const b = btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp); b.classList.add('spd'); b.dataset.spd = sp; });
-      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'キー 1〜4 で速度。ワナをクリックで情報と優先ターゲット。' }));
+      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: touchMode ? 'ワナをタップで情報と優先ターゲット。' : 'キー 1〜4 で速度。ワナをクリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
       for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
     } else if (tool === 'build') {
@@ -728,17 +830,29 @@
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
         const b = btn(sub, `${MN.sprite(k, 'mini')}${d.name}<small>${locked ? '未解放' : d.cost + 'C'}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, locked || G.money < d.cost, toolArg === k);
         b.dataset.b = k; b.classList.add('bb'); // 値段は右上の札(1行に収める)
-        b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
+        hov(b, () => MN.buildPop(b, k), () => MN.hideBuildPop()); // タッチでは長押しで性能カード
       }
-    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool === 'harvest' ? '育った作物を【ダブルクリック】で収穫。Esc で解除。' : tool ? '' : 'マスをクリックでできること一覧、道具を選ぶと続けて置ける。育った作物は【ダブルクリック】で収穫。Esc で解除。M で音。' }));
+    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool === 'harvest' ? '育った作物を【ダブルクリック】で収穫。Esc で解除。' : tool === 'home' ? (G.robots[toolArg] ? G.robotName(G.robots[toolArg]) : 'ロボ') + 'の新しい持ち場をクリック(AP なし)。まわり' + C.rules.robotRadius + 'マスの作業が AP 1 になる。Esc で解除。' : tool ? '' : 'マスをクリックでできること一覧、道具を選ぶと続けて置ける。育った作物は【ダブルクリック】で収穫。Esc で解除。M で音。' }));
+    if (mob) stripFollow(sub);
+  }
+  // スマホ: 選択肢の帯が横にはみ出す時は、選んでいるボタン(チュートリアル中は押してほしいボタン)が見える所までスクロール
+  function stripFollow(sub) {
+    if (sub.scrollWidth <= sub.clientWidth + 2) return;
+    let el = sub.querySelector('button.on');
+    const tu = SF.tut;
+    if (tu && tu.active) { try { const st = tu.steps[tu.idx], tg = st && st.target && st.target(); const e = tg && tg.sel && sub.querySelector(tg.sel); if (e) el = e; } catch (err) { /* なし */ } }
+    if (!el) return;
+    const a = el.offsetLeft, w = el.offsetWidth;
+    if (a < sub.scrollLeft + 4 || a + w > sub.scrollLeft + sub.clientWidth - 4) sub.scrollLeft = Math.max(0, a - (sub.clientWidth - w) / 2);
   }
   function btn(parent, html, fn, disabled, on) {
     const b = document.createElement('button'); b.innerHTML = html; b.disabled = !!disabled; if (on) b.classList.add('on');
     b.onclick = fn; parent.append(b); return b;
   }
-  function setTool(t) {
+  function setTool(t, arg) {
     if (t !== tool) sfx(t ? 'ui_select' : 'ui_close', { volume: 0.5 });
-    tool = t; toolArg = t === 'plant' ? (Object.keys(C.crops).find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : null;
+    // 'home' = ロボの持ち場を動かす(arg = ロボの番号。game-menu.js の【持ち場を動かす】から)
+    tool = t; toolArg = t === 'plant' ? (Object.keys(C.crops).find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : t === 'home' ? (arg | 0) : null;
     lastBar = '';
   }
   // 連続で置く: タネまき・建設は置いたあとも同じ道具と種類のまま(続けてクリックで次のマスへ)。
@@ -796,7 +910,8 @@
     if (G.phase === 'title') {
       modal(`<div class="logo">SPACE FARM</div><h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
         <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button><button class="big howto">あそびかた</button>
-        <p class="keys"><kbd>クリック</kbd> できること一覧 <kbd>ダブルクリック</kbd> 収穫 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
+        <p class="keys tkeys"><span><b>タップ</b> できること一覧</span> <span><b>ダブルタップ</b> 収穫</span> <span><b>長押し</b> マスの情報</span> <span><b>✕</b> 道具をしまう</span></p>
+        <p class="keys mkeys"><kbd>クリック</kbd> できること一覧 <kbd>ダブルクリック</kbd> 収穫 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
       onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; if (SF.help) SF.help.onStart(); });
       onClick('.howto', () => { if (SF.help) SF.help.openIntro(); });
     } else if (G.phase === 'reward' && G.rewardT > 0) {
@@ -846,14 +961,17 @@
   }
   const playing = () => G.phase === 'day' || G.phase === 'night';
   let swallow = false;
-  cv.addEventListener('mousemove', (e) => { hover = tileAt(e); mouse = { x: e.clientX, y: e.clientY }; });
-  cv.addEventListener('mouseleave', () => { hover = null; mouse = null; });
+  // タッチのあとにブラウザが出すマウスの互換イベント(click / dblclick / contextmenu / mousemove)は、タッチの処理と二重にならないよう無視する
+  const fromTouch = (e) => (e && e.pointerType === 'touch') || performance.now() - lastTouchT < 700;
+  cv.addEventListener('mousemove', (e) => { if (fromTouch(e)) return; hover = tileAt(e); mouse = { x: e.clientX, y: e.clientY }; });
+  cv.addEventListener('mouseleave', (e) => { if (fromTouch(e)) return; hover = null; mouse = null; });
   document.addEventListener('mousedown', (e) => {
     if (MN.isOpen() && !MN.contains(e.target)) { MN.close(); if (e.target === cv && e.button === 0) swallow = true; }
   }, true);
   $('stage').addEventListener('contextmenu', (e) => e.preventDefault());
   cv.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (fromTouch(e)) return; // スマホの長押しは情報カード(下のタッチの処理)
     if (G.phase === 'day' && tool) { setTool(null); return; } // 道具を持っている時の右クリックは「解除」(連続で置くのをやめる)
     const t = tileAt(e); if (!t || !playing() || G.modalOpen) return;
     MN.open(t.x, t.y, e.clientX, e.clientY);
@@ -861,38 +979,128 @@
   // 収穫は【ダブルクリック】(道具なし・収穫の道具のとき)。1回のクリックでは収穫しない(うっかり収穫しないように)。
   // 作物を1回クリックすると、少し待ってから情報メニューを開く(そのあいだに2回目が来たら開かずに収穫)
   let clickWait = null, lastPlaced = null;
-  const later = (fn) => { clearTimeout(clickWait); clickWait = setTimeout(() => { clickWait = null; fn(); }, 260); };
+  const later = (fn) => { clearTimeout(clickWait); clickWait = setTimeout(() => { clickWait = null; fn(); }, laterMs); };
+  let laterMs = 260; // タッチのダブルタップは少し長めに待つ(DBL_TAP_MS と同じ)
   const ripeAt = (tl) => !!(tl && tl.c && (tl.c.fsm.state === 'grown' || tl.c.fsm.state === 'ripe'));
-  cv.addEventListener('click', (e) => {
-    if (swallow) { swallow = false; return; }
-    const t = tileAt(e); if (!t || !playing()) return;
+  // マスを1回押した時(マウスの click / タッチのタップ)。detail = 何回目の連打か(2 = ダブル)
+  function tapTile(t, cx, cy, detail) {
+    if (!t || !playing()) return;
     const tl = G.tile(t.x, t.y);
     if (G.phase === 'day' && tool === 'harvest') {
-      if (e.detail >= 2) return; // 2回目は dblclick で収穫
+      if (detail >= 2) return; // 2回目は dblclick で収穫
       if (ripeAt(tl)) later(() => { if (G.phase === 'day' && tool === 'harvest') G.toast('収穫は【ダブルクリック】メモ!'); });
       else { G.act('harvest', t.x, t.y); lastBar = ''; } // 収穫できない理由を出す
       return;
     }
     if (G.phase === 'day' && tool) {
-      if (e.detail >= 2 && lastPlaced && lastPlaced.x === t.x && lastPlaced.y === t.y) return; // 同じマスをすばやく2回押しても「もう置いてある」と怒らない
+      if (detail >= 2 && lastPlaced && lastPlaced.x === t.x && lastPlaced.y === t.y) return; // 同じマスをすばやく2回押しても「もう置いてある」と怒らない
       const done = G.act(tool, t.x, t.y, toolArg); lastBar = ''; lastPlaced = done ? t : null;
       if (done) keepPlacing();
       return;
     }
     // 道具を持っていない時は【左クリック】でそのマスのアクションメニューを開く(右クリックでも同じ)
     if (G.modalOpen) return;
-    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected()) MN.deselect(); MN.open(t.x, t.y, e.clientX, e.clientY); return; } // 情報パネルはメニューの【情報】から(2枚重ねない)
+    if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected()) MN.deselect(); MN.open(t.x, t.y, cx, cy); return; } // 情報パネルはメニューの【情報】から(2枚重ねない)
     if (MN.selected()) MN.deselect();
-    if (tl.c && G.phase === 'day') { if (e.detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, e.clientX, e.clientY); }); }
-    else MN.open(t.x, t.y, e.clientX, e.clientY);
-  });
-  cv.addEventListener('dblclick', (e) => {
+    if (tl.c && G.phase === 'day') { if (detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, cx, cy); }); }
+    else MN.open(t.x, t.y, cx, cy);
+  }
+  // ダブルクリック / ダブルタップ = 収穫
+  function dblTile(t) {
     clearTimeout(clickWait); clickWait = null;
-    const t = tileAt(e); if (!t || G.phase !== 'day' || G.modalOpen || (tool && tool !== 'harvest')) return;
+    if (!t || G.phase !== 'day' || G.modalOpen || (tool && tool !== 'harvest')) return;
     if (!G.tile(t.x, t.y).c) return;
     if (MN.isOpen()) MN.close();
     G.act('harvest', t.x, t.y); lastBar = '';
+  }
+  cv.addEventListener('click', (e) => {
+    if (fromTouch(e)) return;
+    if (swallow) { swallow = false; return; }
+    tapTile(tileAt(e), e.clientX, e.clientY, e.detail);
   });
+  cv.addEventListener('dblclick', (e) => { if (fromTouch(e)) return; dblTile(tileAt(e)); });
+
+  // ---------- タッチ(スマホ・タブレット) ----------
+  // タップ = 左クリック、ダブルタップ = 収穫(ダブルクリック)、長押し(LONG_MS)= マスの情報カード(マウスを乗せた時の代わり)。
+  // 2本指は何もしない。押したマスは hover として残す(建物の電気・水の流れ、チュートリアルの「乗せる」もタップで見られる)。
+  const LONG_MS = 450, DBL_TAP_MS = 330, MOVE_PX = 12;
+  let tp = null, lastTap = null, lpTimer = 0;
+  const buzz = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* なし */ } };
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    e.preventDefault(); // マウスの互換イベント(mousedown など)を出さない・文字選択しない
+    lastTouchT = performance.now(); setTouch(true); mouse = null;
+    if (tp) { tp.multi = true; clearTimeout(lpTimer); return; } // 2本目の指
+    const t = tileAt(e);
+    tp = { id: e.pointerId, x: e.clientX, y: e.clientY, clientX: e.clientX, clientY: e.clientY, moved: false, long: false, multi: false };
+    if (t && !MN.isOpen()) hover = t;
+    clearTimeout(lpTimer); lpTimer = setTimeout(longPress, LONG_MS);
+  }, { passive: false });
+  cv.addEventListener('pointermove', (e) => {
+    if (!tp || e.pointerId !== tp.id) return;
+    if (!tp.moved && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > MOVE_PX) { tp.moved = true; clearTimeout(lpTimer); }
+    if (tp.moved && !tp.long && !MN.isOpen()) { const t = tileAt(e); if (t) hover = t; } // 指をすべらせるとカーソルがついてくる(離しても何もしない)
+  });
+  const endTouch = (e, cancel) => {
+    if (!tp || e.pointerId !== tp.id) return;
+    clearTimeout(lpTimer); lastTouchT = performance.now();
+    const p = tp; tp = null;
+    if (cancel || p.moved || p.long || p.multi) return;
+    touchTap(p);
+  };
+  cv.addEventListener('pointerup', (e) => endTouch(e, false));
+  cv.addEventListener('pointercancel', (e) => endTouch(e, true));
+  function touchTap(p) {
+    if (MN.isOpen()) { MN.close(); lastTap = null; return; } // メニューの外をタップ = 閉じるだけ(マウスと同じ)
+    const t = tileAt(p); if (!t) return;
+    hover = t;
+    const now = performance.now();
+    const dbl = !!(lastTap && now - lastTap.time < DBL_TAP_MS && lastTap.t.x === t.x && lastTap.t.y === t.y);
+    lastTap = dbl ? null : { time: now, t };
+    laterMs = DBL_TAP_MS;
+    tapTile(t, p.x, p.y, dbl ? 2 : 1);
+    if (dbl) dblTile(t);
+    laterMs = 260;
+  }
+  // 長押し: マスの情報カードを指の上に出す(次にどこかを触るまで残る)
+  function longPress() {
+    const p = tp; if (!p || p.moved || p.multi) return;
+    p.long = true;
+    const t = tileAt(p); if (!t || G.phase === 'title') return;
+    if (MN.isOpen()) MN.close(true);
+    hover = t; buzz(12);
+    mouse = { x: p.x, y: p.y - 70 };
+    MN.tip(0.3, hover, mouse);
+    const tip = $('tip'), st = $('stage').getBoundingClientRect();
+    if (tip && tip.className !== 'hidden') { // 指でかくれないよう、指の上(入らなければ下)に置く
+      const h = tip.offsetHeight || 80;
+      mouse = { x: p.x, y: p.y - h - 46 >= st.top ? p.y - h - 46 : p.y + 30 };
+      tip.style.top = Math.max(4, mouse.y - st.top + 18) + 'px';
+    }
+  }
+  // 盤面の外のボタンなど: 長押しで「マウスを乗せた時」の表示(建設ボタンの性能カード・建設メニューのワナのレーダー・夜にする のにおい範囲)。
+  // 長押しのあとの click は捨てる(建ててしまわない)。次にどこかを触ると「離れた」ことにする
+  let lpEl = null, lpT = 0, lpAt = 0, lpStart = null;
+  function hovTarget(el) {
+    for (let i = 0; el && i < 6 && el !== document.body; i++, el = el.parentElement) if (el !== cv && (el._lpEnter || typeof el.onmouseenter === 'function')) return el;
+    return null;
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    lastTouchT = performance.now(); setTouch(true);
+    if (e.target !== cv) { mouse = null; }
+    if (lpEl) { const el = lpEl, f = el._lpLeave || el.onmouseleave; lpEl = null; if (f) try { f.call(el, {}); } catch (err) { /* なし */ } }
+    clearTimeout(lpT); lpStart = null;
+    const el = e.target === cv ? null : hovTarget(e.target); if (!el) return;
+    lpStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    lpT = setTimeout(() => { lpEl = el; lpAt = performance.now(); buzz(12); const f = el._lpEnter || el.onmouseenter; if (f) try { f.call(el, {}); } catch (err) { /* なし */ } }, LONG_MS);
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (lpStart && e.pointerId === lpStart.id && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > MOVE_PX) { clearTimeout(lpT); lpStart = null; } }, true);
+  const lpEnd = (e) => { if (e.pointerType !== 'touch') return; lastTouchT = performance.now(); clearTimeout(lpT); lpStart = null; };
+  document.addEventListener('pointerup', lpEnd, true);
+  document.addEventListener('pointercancel', lpEnd, true);
+  document.addEventListener('click', (e) => { if (lpAt && performance.now() - lpAt < 1500 && fromTouch(e)) { lpAt = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('contextmenu', (e) => { if (touchMode && fromTouch(e)) e.preventDefault(); }, true);
   $('talk').addEventListener('click', () => { const gd = G.guide; if (typed < (gd.text || '').length) typed = 9999; else if (!gd.sticky) gd.textT = 0; });
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('button')) sfx('ui_click', { volume: 0.5 }); }, true);
   window.addEventListener('keydown', (e) => {
@@ -912,25 +1120,91 @@
 
   // 画面いっぱいに広げる(小数倍)。下のツールバーは --u(= S/2)で一緒に大きくなるので、その高さ(S=2 の時 TB px)も含めて決める。
   const TB = 72, MARGIN = 8;
+  // 画面の端のノッチ・ホームバーの分(viewport-fit=cover の時の env(safe-area-inset-*))
+  let safeProbe = null;
+  function safeInsets() {
+    if (!safeProbe) { safeProbe = document.createElement('div'); safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;left:0;top:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.append(safeProbe); }
+    const cs = getComputedStyle(safeProbe), n = (v) => parseFloat(v) || 0;
+    return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
+  }
   function resize() {
     dpr = window.devicePixelRatio || 1;
-    let s = Math.min((window.innerWidth - MARGIN * 2) / C.W, (window.innerHeight - MARGIN * 2) / (C.H + TB / 2));
-    // 盤面の大きさが画面のピクセルちょうどになるように(480 と 270 の公約数 30 で丸める)
-    s = Math.max(1, Math.floor(s * dpr * 30) / 30 / dpr);
-    S = s;
+    const W = window.innerWidth, H = window.innerHeight;
     const root = document.documentElement.style;
-    root.setProperty('--s', S); root.setProperty('--u', S / 2);
+    mob = MQ === '1' || (MQ !== '0' && touchMode && Math.min(W, H) <= 700);
+    html.classList.toggle('mob', mob); html.classList.toggle('touch', touchMode);
+    html.classList.toggle('portrait', mob && H > W * 1.05);
+    let s;
+    if (mob) {
+      // スマホ横持ち: 盤面は高さいっぱい、左右に道具・コマンドの列(--rail)。HUD・メモリ・下の選択肢は盤面に重ねる
+      const ins = safeInsets(), w = W - ins.l - ins.r, h = H - ins.t - ins.b;
+      const rail = Math.round(Math.max(58, Math.min(84, w * 0.088))), gap = 4;
+      s = Math.min((w - rail * 2 - gap * 2 - 4) / C.W, (h - 4) / C.H);
+      root.setProperty('--rail', rail + 'px'); root.setProperty('--gap', gap + 'px');
+      s = Math.max(0.5, Math.floor(s * dpr * 30) / 30 / dpr);
+    } else {
+      s = Math.min((W - MARGIN * 2) / C.W, (H - MARGIN * 2) / (C.H + TB / 2));
+      // 盤面の大きさが画面のピクセルちょうどになるように(480 と 270 の公約数 30 で丸める)
+      s = Math.max(1, Math.floor(s * dpr * 30) / 30 / dpr);
+    }
+    S = s;
+    root.setProperty('--s', S);
+    // 文字: スマホでは盤面の倍率が小さい(1.2 前後)ので、文字とボタンは最低限の大きさ(本文 12〜13px)を守る
+    if (mob) { root.setProperty('--u', Math.max(S / 2, 0.9)); root.setProperty('--t', Math.max(S * 1.15, 2.25)); }
+    else { root.setProperty('--u', S / 2); root.removeProperty('--t'); }
     // #cv は整数倍(K)で持って、表示はぴったりならドットのまま、半端なら少しだけなめらかに縮める
     const real = S * dpr; K = Math.max(1, Math.min(8, Math.ceil(real - 0.01)));
     if (cv.width !== C.W * K) { cv.width = C.W * K; cv.height = C.H * K; }
     cv.style.imageRendering = Math.abs(real - K) < 0.01 ? 'pixelated' : 'auto';
     ui.width = Math.round(C.W * S * dpr); ui.height = Math.round(C.H * S * dpr); top.width = ui.width; top.height = ui.height;
+    if (mob) placeStrip();
+  }
+  // 盤面の下に重ねる選択肢の帯(#sub: タネ・建物・夜の速度)の位置。#stage の画面上の位置から決める
+  function placeStrip() {
+    const st = $('stage').getBoundingClientRect(), root = document.documentElement.style;
+    root.setProperty('--stL', Math.round(st.left) + 'px'); root.setProperty('--stW', Math.round(st.width) + 'px');
+    root.setProperty('--stB', Math.round(window.innerHeight - st.bottom) + 'px');
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => { resize(); setTimeout(resize, 250); setTimeout(resize, 700); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => resize());
+
+  // ---------- 全画面・横向き(スマホ) ----------
+  const fsEl = document.documentElement;
+  const canFs = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function goFull() {
+    try {
+      if (isFs()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+      const p = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' });
+      const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => { /* できない端末もある */ }); } catch (e) { /* なし */ } };
+      if (p && p.then) p.then(lock).catch(() => { /* なし */ }); else lock();
+    } catch (e) { /* なし */ }
+    setTimeout(resize, 300);
+  }
+  if (canFs) {
+    const fb = document.createElement('button'); fb.id = 'fsBtn'; fb.title = '全画面'; fb.innerHTML = '<svg viewBox="0 0 16 16" width="100%" height="100%"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>';
+    fb.onclick = (e) => { e.stopPropagation(); goFull(); };
+    const row = hudEl.querySelector('.hrow'); if (row) row.append(fb);
+    const rf = $('rotFs'); if (rf) { rf.classList.remove('hidden'); rf.onclick = goFull; }
+    document.addEventListener('fullscreenchange', () => setTimeout(resize, 100));
+  }
+  // メモリの吹き出しを小さくする(スマホ)
+  {
+    const tb = document.createElement('button'); tb.id = 'talkMin'; tb.title = 'メモリの吹き出しを小さく / 大きく'; tb.textContent = '▾';
+    tb.onclick = (e) => { e.stopPropagation(); const on = !html.classList.contains('talkmin'); html.classList.toggle('talkmin', on); tb.textContent = on ? '▴' : '▾'; };
+    $('talk').append(tb);
+  }
+  // ページの拡大・スクロール・引っぱって更新を止める(タッチの時)。中身がスクロールする所(ヘルプ・メニューなど)はそのまま
+  const SCROLLERS = '.gbody, .gpanel, #modal .box, .menu, .flyout, #info, #sub, #talk .tbody, #debug, .tpanel';
+  document.addEventListener('touchmove', (e) => { if (!touchMode || e.touches.length > 1) { if (touchMode) e.preventDefault(); return; } const t = e.target; if (!(t && t.closest && t.closest(SCROLLERS))) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', (e) => { if (touchMode) e.preventDefault(); });
+  document.addEventListener('dblclick', (e) => { if (touchMode && e.target !== cv) e.preventDefault(); });
 
   // ---------- 他のファイルから使う UI の窓口 ----------
   SF.ui = {
     get tool() { return tool; }, get toolArg() { return toolArg; }, get S() { return S; }, get hover() { return hover; },
+    get touch() { return touchMode; }, get mobile() { return mob; }, setTouch, touchText,
     refresh: () => { lastBar = ''; },
     setTool, hold, cmd, openRocket: rocketModal,
     setPreview: (p) => { preview = p; },
@@ -987,6 +1261,7 @@
     }, 400);
   }
 
+  if (touchMode) { html.classList.add('touch'); watchWords(); }
   resize();
   if (Q.get('auto')) autoPlay(Q.get('auto'));
   else { G.newRun(); G.phase = 'title'; }

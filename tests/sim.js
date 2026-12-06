@@ -6,7 +6,7 @@ const noop = () => {};
 const ctxStub = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (k === 'measureText' ? () => ({ width: 10 }) : k.startsWith('create') ? () => ({ addColorStop: noop }) : noop)), set: (t, k, v) => ((t[k] = v), true) });
 // DOM の要素の代わり(使うメソッドだけ)
 function el() {
-  return { style: { setProperty: noop }, classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, dataset: {}, children: [],
+  return { style: { setProperty: noop, removeProperty: noop }, classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, dataset: {}, children: [],
     append: noop, appendChild: noop, remove: noop, addEventListener: noop, removeEventListener: noop, setAttribute: noop, getAttribute: () => null,
     querySelector: () => el(), querySelectorAll: () => [], contains: () => false, closest: () => null,
     getContext: () => ctxStub, toDataURL: () => '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 960, height: 540, right: 960, bottom: 540 }),
@@ -62,7 +62,7 @@ A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('till', 23, 6); A('pl
 console.log('day1 money', G.money, 'ap', G.ap, 'toast', G.toastMsg);
 
 // ---- ルールの確認 ----
-ok(G.apCost(26, 7) === 1 && G.apCost(5, 5) === 1 + C.rules.farExtraAp, '遠い場所の AP');
+ok(G.apCost(26, 7) === 1 && G.apCost(5, 5) === 1 + C.rules.farExtraAp, 'ロボの範囲の外の AP');
 ok(G.watered(23, 4) && !G.watered(5, 5), '水やりの範囲');
 ok(G.smellRadius(1) === 3.5 && G.smellRadius(30) === C.rules.smellMax, 'においの距離');
 const r1 = G.radar(G.trapStats('sprinkler', 1)), r3 = G.radar(G.trapStats('sprinkler', 3));
@@ -98,8 +98,9 @@ A('build', 23, 8, 'sprinkler'); run(25, 5, 'till');
 console.log('waste menu:', ids(20, 12));
 run(20, 12, 'till');
 console.log('soil menu:', ids(20, 12));
-run(20, 12, 'build', { id: 'build', arg: 'pipe' });
-ok(G.tile(20, 12).b && G.tile(20, 12).b.type === 'pipe', 'メニューからパイプ');
+ok(/畑の上/.test(menu(20, 12).entries.find((e) => e.id === 'build').err || ''), '耕した畑のメニューの建設は「畑の上には建てられない」');
+run(20, 11, 'build', { id: 'build', arg: 'pipe' });
+ok(G.tile(20, 11).b && G.tile(20, 11).b.type === 'pipe', 'メニューからパイプ');
 run(25, 5, 'plant', { id: 'plant', arg: 'corn' });
 ok(G.tile(25, 5).c && G.tile(25, 5).c.crop === 'corn', 'メニューからタネまき');
 console.log('crop menu:', ids(25, 5), '|', menu(25, 5).rows.map((r) => r.t).join(' / '));
@@ -378,3 +379,108 @@ if (SF.errors.length) process.exitCode = 1;
   console.log('fence ok: broken', G.fencesBroken);
 }
 if (SF.errors.length) process.exitCode = 1;
+
+// ---- 畑の上には建てられない(建物・ワナ・柵・電柱・パイプ)。最初から建っている施設はそのまま ----
+{
+  G.newRun(51); G.phase = 'day'; G.money = 9999; G.ap = 99; G.unlocked.push('tractor');
+  ok(C.start.buildings.every(([k, x, y]) => G.tile(x, y).b && G.tile(x, y).b.type === k && G.tile(x, y).soil === 0), '最初からある施設は荒れ地の上(置ける)');
+  ok(A('till', 23, 9), '耕す (23,9)');
+  const errs = C.buildMenu.map((k) => G.check('build', 23, 9, k));
+  ok(errs.every((e) => /畑の上には建てられない/.test(e || '')), '耕した畑には何も建てられない: ' + errs[0]);
+  ok(C.buildMenu.every((k) => /畑の上/.test(G.check('build', 25, 8, k) || '')), '最初から耕してある畑(ふつう土)にも建てられない');
+  A('plant', 23, 9, 'turnip'); ok(!!G.check('build', 23, 9, 'fence'), '作物のあるマスにも建てられない');
+  ok(MN.subEntries('build', 23, 4, {}).every((s) => /畑の上/.test(s.err || '')), '建設のサブメニューは全部「畑の上」の理由つき');
+  const t = G.tile(20, 9); t.soil = 3; ok(/畑の上/.test(G.check('build', 20, 9, 'sprinkler') || ''), '特上土でもだめ');
+  ok(!G.check('build', 21, 9, 'sprinkler') && A('build', 21, 9, 'sprinkler'), '荒れ地には建てられる');
+  console.log('no-build-on-field ok');
+}
+
+// ---- ロボの作業範囲: 範囲の中は AP 1、外は AP 2。持ち場は自由に動かせる(AP なし) ----
+{
+  G.newRun(52); G.phase = 'day';
+  const r0 = G.robots[0], Rr = C.rules.robotRadius;
+  ok(r0.home && !G.homeErr(r0.home.x, r0.home.y, r0), 'ロボの持ち場 ' + JSON.stringify(r0.home));
+  const hx = r0.home.x, hy = r0.home.y;
+  ok(G.apCost(hx - Rr, hy) === 1 && G.apCost(hx - Rr - 1, hy) === 2 && G.apCost(hx - Rr, hy - Rr) === 1 && G.apCost(hx - Rr - 1, hy - Rr) === 2, 'ななめも入る四角の範囲(中 AP1 / 外 AP2)');
+  const far = [hx - Rr - 2, hy - 1], ap0 = G.ap;
+  let heavy = 0; G.on((ty) => { if (ty === 'heavy') heavy++; });
+  ok(G.cost('till', far[0], far[1]).ap === 2 && A('till', far[0], far[1]) && G.ap === ap0 - 2, '範囲の外の作業は AP 2 (' + ap0 + '→' + G.ap + ')');
+  ok(heavy === 1 && G.heavy && G.heavy.ap === 2, 'AP 2 の作業で heavy イベント(演出)');
+  let near = null; for (let y = hy - Rr; y <= hy + Rr && !near; y++) for (let x = hx - Rr; x <= hx + Rr && !near; x++) if (!G.check('till', x, y)) near = [x, y];
+  const ap1 = G.ap;
+  ok(A('till', near[0], near[1]) && G.ap === ap1 - 1 && heavy === 1, '範囲の中は AP 1');
+  ok(/AP 1/.test(MN.entriesFor(near[0], near[1]).rows.map((r) => r.t).join()) && /範囲の外/.test(MN.entriesFor(far[0] - 1, far[1]).rows.map((r) => r.t).join()), '情報カードにどのロボの範囲か');
+  // 持ち場を動かす(AP なし)。道・建物の上はだめ
+  ok(/通り道/.test(G.check('home', 3, 7, 0)) && /ソーラー/.test(G.check('home', 26, 5, 0)), '持ち場は道・建物の上には置けない');
+  const ap2 = G.ap;
+  ok(A('home', 10, 5, 0) && r0.home.x === 10 && r0.home.y === 5 && G.ap === ap2, '持ち場を動かす(AP そのまま)');
+  ok(G.apCost(12, 4) === 1 && G.apCost(hx, hy) === 2, '動かした先が AP 1、前の場所は AP 2');
+  ok(MN.entriesFor(10, 5).entries.some((e) => e.id === 'move-home') && MN.subEntries('home', 12, 6, {}).length === G.robots.length, 'メニュー: 持ち場を動かす / ロボの持ち場をここに');
+  for (let i = 0; i < 400; i++) frame();
+  ok(Math.abs(r0.x - 10.5) < 0.1 && Math.abs(r0.y - 5.85) < 0.1, 'ロボが持ち場へ歩いて戻る (' + r0.x.toFixed(2) + ',' + r0.y.toFixed(2) + ')');
+  // クローン: 自分の持ち場があり、範囲が広がる。範囲内の作業はそのロボが行く
+  G.money = 999; G.power = 99; G.makeClone();
+  const c1 = G.robots[1];
+  ok(c1.home && (c1.home.x !== r0.home.x || c1.home.y !== r0.home.y), 'クローンの持ち場 ' + JSON.stringify(c1.home));
+  ok(G.apCost(c1.home.x, c1.home.y) === 1, 'クローンの範囲も AP 1');
+  for (let i = 0; i < 400; i++) frame();
+  const tx = c1.home.x + 1, ty = c1.home.y + 1, cj = c1.jobs.length, rj = r0.jobs.length;
+  if (!G.tile(tx, ty).b && G.tile(tx, ty).type === 'soil') { A('till', tx, ty); ok(c1.jobs.length === cj + 1 && r0.jobs.length === rj, '範囲内の作業はそのロボが行く'); }
+  // 充電中のロボの範囲は使えない
+  c1.active = false; ok(G.apCost(c1.home.x, c1.home.y) === 2 || G.inRange(r0, c1.home.x, c1.home.y), '充電中のロボの範囲は AP 2'); c1.active = true;
+  console.log('robot range ok: homes', JSON.stringify(G.robots.map((r) => r.home)));
+}
+
+// ---- 見張りロボ(本体 + クローン)が同じ敵をなぐると、ダメージは足し算される ----
+{
+  const guardRun = (nBots, kind) => {
+    G.newRun(53); G.phase = 'day'; G.money = 9999; G.power = 99;
+    for (let i = 1; i < nBots; i++) G.makeClone();
+    G.guardOn = true; G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+    const [hx, hy] = [C.house.x + 1, C.house.y + 1];
+    const e = { kind, d: Object.assign({}, C.enemies[kind], { speed: 0 }), fsm: new SF.Fsm('enemy', kind), x: hx - 3, y: hy + 0.3, hp: 99999, maxHp: 99999, wp: 1, mode: 'path', target: null, eatT: 0, eats: 1, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 };
+    G.enemies.push(e);
+    const hits = new Map(); const on = (ty, d) => { if (ty === 'hit' && d.e === e) hits.set(G.nightT, (hits.get(G.nightT) || 0) + 1); };
+    G.on(on);
+    for (let i = 0; i < 60 * 12; i++) G.step(C.simStep);
+    return { dmg: 99999 - e.hp, sameStep: [...hits.values()].some((n) => n >= 2) };
+  };
+  const one = guardRun(1, 'beetle'), three = guardRun(3, 'beetle'), bug1 = guardRun(1, 'bug'), bug3 = guardRun(3, 'bug');
+  console.log('guard dmg in 12s: beetle 1 robot', one.dmg, '/ 3 robots', three.dmg, ' bug 1 robot', bug1.dmg, '/ 3 robots', bug3.dmg);
+  ok(three.dmg >= one.dmg * 2.5 && bug3.dmg >= bug1.dmg * 2.5, '3体の見張りロボのダメージは1体の約3倍(足し算)');
+  // 同じステップで2体がなぐっても両方入る
+  const mk = (kind) => ({ kind, d: C.enemies[kind], fsm: new SF.Fsm('enemy', kind), x: 3, y: 7, hp: 999, maxHp: 999 });
+  const e = mk('bug'); G.hurtEnemy(e, C.guard.dmg, { x: 2, y: 6 }); G.hurtEnemy(e, C.guard.dmg, { x: 4, y: 6 });
+  ok(999 - e.hp === 2 * C.guard.dmg, '同時に2体なぐると 2倍 (' + (999 - e.hp) + ')');
+}
+
+// ---- 甲殻ビートルの弱点: かかし灯台の光でひっくり返る(装甲 0・ダメージ ×1.5、動けない) ----
+{
+  const F = C.beetleFlip;
+  const mk = (kind, x, y) => ({ kind, d: C.enemies[kind], fsm: new SF.Fsm('enemy', kind), x, y, hp: 999, maxHp: 999, wp: 1, mode: 'path', target: null, eatT: 0, eats: 0, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 });
+  G.newRun(54); G.phase = 'day'; G.money = 999; G.ap = 99;
+  const spot = [24, 8]; ok(A('build', spot[0], spot[1], 'scarecrow'), 'かかし灯台を置く ' + G.toastMsg);
+  ok(G.tile(spot[0], spot[1]).b.connected, 'かかし灯台に電線');
+  G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+  const b = mk('beetle', 23.5, 7.5), bug = mk('bug', 24.5, 7.5);
+  G.enemies.push(b, bug);
+  let flipped = false, x0 = 0, y0 = 0;
+  for (let i = 0; i < 60 * 3 && !flipped; i++) { G.step(C.simStep); if (b.fsm.state === 'flip') { flipped = true; x0 = b.x; y0 = b.y; } }
+  ok(flipped && b.flipT > 0, 'かかし灯台の光でビートルがひっくり返る');
+  ok(bug.fsm.state !== 'flip' && !(bug.flipT > 0), 'バッタはひっくり返らない');
+  ok(G.told.beetleFlip, 'メモリが弱点を説明');
+  // ダメージ: ふつうは 5 → 装甲3で 3、ひっくり返っていると装甲 0・×1.5 で 8
+  const h0 = b.hp; G.hurtEnemy(b, 5, { type: 'sprinkler', x: 24, y: 8, kills: 0, dmgDone: 0 });
+  const n = mk('beetle', 3, 7); G.hurtEnemy(n, 5, { type: 'sprinkler', x: 3, y: 6, kills: 0, dmgDone: 0 });
+  ok(h0 - b.hp === Math.round(5 * F.dmgMult) && 999 - n.hp === 3, 'ひっくり返ると装甲0・ダメージ×' + F.dmgMult + ' (' + (h0 - b.hp) + ' / ふつう ' + (999 - n.hp) + ')');
+  ok(b.fsm.state === 'flip', '被弾してもひっくり返ったまま');
+  for (let i = 0; i < 60 * (F.time - 0.5); i++) G.step(C.simStep);
+  ok(b.fsm.state === 'flip' && b.x === x0 && b.y === y0, 'ひっくり返っている間は動けない');
+  for (let i = 0; i < 60 * 1; i++) G.step(C.simStep);
+  ok(b.fsm.state !== 'flip' && b.flipCd > 0, F.time + '秒で起き上がる(しばらくはひっくり返らない)');
+  let again = 0; for (let i = 0; i < 60 * (F.cooldown - 1.2); i++) { G.step(C.simStep); if (b.fsm.state === 'flip') again++; }
+  ok(again === 0, '起き上がってから ' + F.cooldown + ' 秒はひっくり返らない');
+  ok(SF.getAnim('beetle.flip') && SF.validate().length === 0, 'ひっくり返ったアニメ(beetle.flip)と状態の定義');
+  console.log('beetle flip ok');
+}
+if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.exitCode = 1; }

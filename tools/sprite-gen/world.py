@@ -209,6 +209,36 @@ def beetle(leg=0, dy=0, chomp=0, stomp=False):
         dots(c, [(0, 15, 'U'), (1, 14, 'u'), (13, 15, 'U'), (14, 14, 'u')], None)
     return c
 
+def beetle_flipped(f=0):
+    # ひっくり返った甲殻ビートル(かかし灯台の光で目がくらんだ): 甲羅が下・おなかが上、6本の足をジタバタ、
+    # 甲羅がゆりかごのように左右にゆれて、頭の上に目がまわる星。f = フレーム(0〜5)
+    import math as _m
+    c = Cv()
+    rock = [0, 1, 1, 0, -1, -1][f % 6]
+    cx = 7 + rock * 0.6
+    c.ell(cx, 12.4, 6.0, 3.4, 'v', shade='V', hi='p')         # 甲羅(下、ドーム)
+    for x in range(16):
+        for yy in range(0, 11): c.px(x, yy, '.') if c.get(x, yy) in 'vVp' else None
+    c.ell(cx, 10.8, 5.2, 2.0, 'u', shade='U')                  # おなか(上を向いている)
+    for i in (-2, 0, 2): c.px(cx + i, 10, 'U')                  # おなかの節
+    c.px(cx - 4, 13, 'w'); c.px(cx + 3, 14, 'p')                # 甲羅のつや
+    hx = cx + 6                                                  # 頭(右、さかさま)
+    c.ell(hx, 11.4, 1.8, 1.7, 'K')
+    c.outline()
+    c.px(hx, 11, 'w'); c.px(hx + 1, 10, 'w')                    # ぐるぐるの目
+    c.px(hx + 1, 13, 'g'); c.px(hx + 2, 14 if f % 2 else 13, 'g')  # 触角がぶらん
+    # 足: 3対、上に向かってジタバタ(フレームごとに交互に曲げる)
+    for i, x in enumerate((cx - 3, cx, cx + 3)):
+        ph = (f + i) % 3
+        kx, ky, tx, ty = [(-1, 6, -2, 4), (1, 6, 1, 3), (0, 6, 1, 5)][ph]
+        c.line(x, 9, x + kx, ky, 'K'); c.line(x + kx, ky, x + tx, ty, 'K'); c.px(x + tx, ty, 'G')
+    # 目がまわる星(頭の上をくるくる)
+    for k in range(2):
+        a = f / 6 * 6.283 + k * 3.14
+        sx, sy = 12.5 + _m.cos(a) * 2.2, 5 + _m.sin(a) * 1.2
+        c.px(sx, sy, 'h'); c.px(sx - 1, sy, 'y' if k else 'f'); c.px(sx + 1, sy, 'y' if k else 'f'); c.px(sx, sy - 1, 'y'); c.px(sx, sy + 1, 'y')
+    return c
+
 def crow(wing=0, mode='fly', peck=0, by=7, tail=0, blink=False):
     c = Cv()
     if mode == 'fly':
@@ -349,6 +379,8 @@ def enemy_sprite(kind):
         base = queen(0); fps = 8; efps = 12
     fr['walk'] = (fps, True, walk)
     fr['eat'] = (efps, True, eat)
+    if kind == 'beetle':   # かかし灯台の光でひっくり返ってジタバタ(data/states.js の enemy.flip)
+        fr['flip'] = (12, True, [beetle_flipped(i) for i in range(6)])
     kb = 2 if kind != 'queen' else 3
     k1 = rotate(base, 10, base.w / 2, base.h).shift(-kb, -1)
     k2 = rotate(base, 5, base.w / 2, base.h).shift(-(kb // 2 + 1), 0)

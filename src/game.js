@@ -95,9 +95,39 @@
   };
 
   G.addRobot = function (variant) {
-    const r = { variant, fsm: new SF.Fsm('robot', variant), x: C.house.x - 0.5 - G.robots.length * 0.8, y: C.house.y + 2.5, jobs: [], mv: null, active: true, cd: 0, flip: false, target: null };
+    const r = { variant, fsm: new SF.Fsm('robot', variant), x: C.house.x - 0.5 - G.robots.length * 0.8, y: C.house.y + 2.5, jobs: [], mv: null, active: true, cd: 0, flip: false, target: null, idleT: 0 };
+    r.no = G.robots.length;
+    r.home = defaultHome(r.no);
     G.robots.push(r); return r;
   };
+  // ---- ロボの作業範囲(持ち場から R.robotRadius マス以内。たて・よこ・ななめの四角) ----
+  G.robotName = (r) => (r.variant === 'robot' ? 'タガヤ1号' : 'クローン' + r.no + '号');
+  // 持ち場にできるマス(道・池・母屋の敷地・建物の上はだめ。畑や作物の上はよい)。r: 動かすロボ(ほかのロボの持ち場とは重ねない)
+  G.homeErr = function (x, y, r) {
+    const t = G.tile(x, y);
+    if (!t) return '盤面の外だメモ。';
+    if (t.type === 'path') return 'そこは敵の通り道だメモ。ロボは道の上では待てないメモ。';
+    if (t.type === 'water') return 'そこは池だメモ。';
+    if (t.type === 'house') return 'そこは母屋の敷地だメモ。';
+    if (t.b) return 'そこには' + C.buildings[t.b.type].name + 'があるメモ。';
+    const o = G.robots.find((q) => q !== r && q.home && q.home.x === x && q.home.y === y);
+    if (o) return 'そこは' + G.robotName(o) + 'の持ち場だメモ。';
+    return null;
+  };
+  function defaultHome(i) {
+    const homes = R.robotHomes || [[C.house.x - 2, C.house.y]];
+    const [hx, hy] = homes[i % homes.length];
+    let best = null, bd = Infinity;
+    for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) {
+      if (!G.tiles || G.homeErr(x, y, null)) continue;
+      const d = Math.abs(x - hx) + Math.abs(y - hy);
+      if (d < bd) { bd = d; best = { x, y }; }
+    }
+    return best || { x: hx, y: hy };
+  }
+  G.inRange = (r, x, y) => !!(r && r.home && Math.max(Math.abs(x - r.home.x), Math.abs(y - r.home.y)) <= R.robotRadius);
+  // そのマスを受け持てるロボ(電力があって動けるロボだけ)
+  G.coverBots = (x, y) => G.robots.filter((r) => r.active && G.inRange(r, x, y));
 
   G.tile = (x, y) => (G.tiles[y] && G.tiles[y][x]) || null;
   // 建物の一覧(建設・撤去で G.bver が変わるまでキャッシュ。夜は毎ステップ何度も呼ぶので)
@@ -129,9 +159,10 @@
     const dx = Math.max(H.x - x, 0, x - (H.x + 1)), dy = Math.max(H.y - y, 0, y - (H.y + 1));
     return dx + dy;
   };
-  G.isFar = (x, y) => G.houseDist(x, y) > R.farDist;
+  // どのロボの作業範囲にも入っていない(=作業は AP 2)
+  G.isFar = (x, y) => !G.coverBots(x, y).length;
   G.apCost = (x, y) => 1 + (x != null && G.isFar(x, y) ? R.farExtraAp : 0);
-  // 行動ごとの AP。収穫は AP を使わない(遠くても 0)
+  // 行動ごとの AP。収穫は AP を使わない(ロボの範囲の外でも 0)
   G.toolAp = (tool, x, y) => (C.freeAp.includes(tool) ? 0 : G.apCost(x, y));
   G.smellRadius = (day) => Math.min(R.smellMax, R.smellBase + R.smellPerDay * (day || G.day));
 
@@ -327,6 +358,7 @@
       G.say(greet + ' ' + (lines.join(' ') || '今日も畑をがんばるメモ。'));
       if (G.day === 2) G.guide.queue.push('ヒント: マスを【クリック】すると、そこでできることが全部出るメモ。ワナの強化もそこからメモ!', '育った作物は【ダブルクリック】で収穫 →【ロケット出荷】でお金になるメモ。燃料3を使うメモ。');
       if (dry) G.explain('water', '作物はろ過装置か【パイプ】から' + R.waterReach + 'マス以内じゃないと水がもらえず、育たないメモ。パイプは' + C.buildings.pipe.cost + 'Cでつなげて延ばせるメモ。');
+      if (C.wave(G.day).includes('beetle')) G.explain('beetle', '今夜から甲殻ビートルが来るメモ。かたい装甲で母屋をねらうけど…弱点は【かかし灯台】の光!目がくらんでひっくり返って、' + C.beetleFlip.time + '秒のあいだ装甲0・ダメージ×' + C.beetleFlip.dmgMult + 'になるメモ。母屋への道ぞいに置くといいメモ!');
       if (C.wave(G.day).includes('crow')) G.explain('crow', '今夜からメテオカラスが来るメモ。カラスは【ワナに守られていない作物】をねらって一直線に飛ぶメモ。ジョウロ砲は空に強い(対空×1.5)けど、トラクター砲の砲弾は空だと当たりにくい(対空×0.5)メモ!');
     }
     G.emit('morning', { first });
@@ -353,7 +385,7 @@
 
   // ---- 昼の行動 ----
   // 戻り値: エラーメッセージ(日本語)または null
-  function needAp(n) { n = n || 1; return G.ap < n ? (n > 1 ? `APが足りないメモ(遠いので${n}AP必要)。` : 'APが足りないメモ。【夜にする】で次の日へ。') : null; }
+  function needAp(n) { n = n || 1; return G.ap < n ? (n > 1 ? `APが足りないメモ(ロボの範囲の外なので${n}AP必要)。` : 'APが足りないメモ。【夜にする】で次の日へ。') : null; }
   function freeTile(t) {
     if (!t) return '盤面の外だメモ。';
     if (t.type === 'path') return 'そこは敵の通り道だメモ。';
@@ -375,6 +407,7 @@
       case 'upgrade': return { ap, money: t && t.b ? G.upgradeCost(t.b) : 0 };
       case 'demolish': return { ap, refund: t && t.b ? G.refund(t.b) : 0 };
       case 'repair': return { ap: 0, free: true, money: C.buildings.fence.repairCost };
+      case 'home': return { ap: 0, free: true };
     }
     return {};
   };
@@ -408,6 +441,7 @@
       }
       case 'build': {
         const f = freeTile(t); if (f) return f;
+        if (t.soil > 0) return '畑の上には建てられないメモ。耕していない荒れ地に建てるメモ。';
         const d = C.buildings[arg]; if (!d) return '建てる物を選ぶメモ。';
         if (d.kind === 'trap' && !G.unlocked.includes(arg)) return d.name + 'はまだ設計図がないメモ(シーズン報酬で解放)。';
         if (G.money < d.cost) return 'お金が足りないメモ(' + d.cost + 'C 必要)。';
@@ -424,6 +458,11 @@
         if (!t.b) return '撤去できる物がないメモ。';
         return null;
       }
+      case 'home': {
+        const r = G.robots[arg | 0]; if (!r) return 'ロボを選ぶメモ。';
+        if (r.home && r.home.x === x && r.home.y === y) return 'もう' + G.robotName(r) + 'の持ち場だメモ。';
+        return G.homeErr(x, y, r);
+      }
       case 'repair': {
         if (!t.b || t.b.type !== 'fence') return '修理できるのは柵だけだメモ。';
         if (t.b.hp >= t.b.maxHp) return 'まだ傷んでいないメモ。';
@@ -439,8 +478,8 @@
     if (err) { G.toast(err, 'err'); return false; }
     const t = G.tile(x, y), apc = G.toolAp(tool, x, y);
     G.ap -= apc;
-    if (apc > 1) G.explain('far', '母屋から' + R.farDist + 'マスより遠い場所の作業は、ロボの移動で【AP+' + R.farExtraAp + '】かかるメモ。遠くの畑はちょっと大変メモ。');
-    let job = { tool, x, y, arg };
+    if (apc > 1) G.explain('far', 'ロボの作業範囲(点線の四角)の外は、遠くまで歩くので【AP' + apc + '】かかるメモ。大変メモ…。ロボのメニューの【持ち場を動かす】で、よく使う畑の近くに置くと AP 1 で済むメモ!');
+    let job = { tool, x, y, arg, heavy: apc > 1 };
     switch (tool) {
       case 'till': t.soil = 1; G.tilled++; job.sfx = 'till'; break;
       case 'fert': t.soil++; G.fert--; if (t.c) t.c.soilAtPlant = Math.max(t.c.soilAtPlant, t.soil); job.sfx = 'fertilize'; break;
@@ -497,6 +536,16 @@
         G.toast('柵を修理したメモ(耐久 ' + b.maxHp + '/' + b.maxHp + ')。');
         break;
       }
+      case 'home': {
+        const r = G.robots[arg | 0];
+        r.home = { x, y };
+        r.jobs = r.jobs.filter((j) => j.tool !== 'home');
+        r.jobs.push(Object.assign(job, { tx: x + 0.5, ty: y + 0.5, sfx: 'ui_select' }));
+        G.toast(G.robotName(r) + 'の持ち場をここにしたメモ。まわり' + R.robotRadius + 'マス(点線の四角)の作業は AP 1 メモ。');
+        G.emit('robotHome', { robot: r, x, y });
+        G.tutorial();
+        return true;
+      }
       case 'demolish': {
         const b = t.b, back = G.refund(b);
         G.money += back; t.b = null;
@@ -506,7 +555,8 @@
         break;
       }
     }
-    G.sendRobot(x, y, job);
+    const r = G.sendRobot(x, y, job);
+    if (apc > 1) { G.heavy = { seq: ((G.heavy && G.heavy.seq) || 0) + 1, ap: apc, left: G.ap, x, y }; G.emit('heavy', { robot: r, x, y, ap: apc }); }
     G.tutorial();
     return true;
   };
@@ -584,9 +634,14 @@
   G.sendRobot = function (x, y, job) {
     job = Object.assign({ x, y }, job || {}, { tx: x + 0.5, ty: y + 0.5 });
     const act = G.robots.filter((r) => r.active);
-    if (!act.length) { finishJob(null, job); return; }
-    const r = act.slice().sort((a, b) => a.jobs.length + (a.fsm.state === 'idle' ? 0 : 0.5) - (b.jobs.length + (b.fsm.state === 'idle' ? 0 : 0.5)))[0];
+    if (!act.length) { finishJob(null, job); return null; }
+    // そのマスを受け持つロボ(範囲内)を優先。いなければ持ち場がいちばん近いロボ。同じならひまなロボ
+    const busy = (r) => r.jobs.length + (r.fsm.state === 'idle' ? 0 : 0.5);
+    const far = (r) => (r.home ? Math.max(Math.abs(x - r.home.x), Math.abs(y - r.home.y)) : 99);
+    const score = (r) => (G.inRange(r, x, y) ? 0 : 1000 + far(r) * 10) + busy(r) * 2 + far(r) * 0.01;
+    const r = act.slice().sort((a, b) => score(a) - score(b))[0];
     r.jobs.push(job);
+    return r;
   };
   function finishJob(r, job) {
     if (job.b) job.b.pending = false;
@@ -597,18 +652,30 @@
   function updateRobot(r, dt) {
     tickFsm(r.fsm, dt);
     if (G.phase !== 'day') return;
+    r.idleT = r.fsm.state === 'idle' && !r.jobs.length ? (r.idleT || 0) + dt : 0;
+    if (r.fsm.state === 'walk' && r.mv && r.mv.home && r.jobs.length) { r.mv = null; r.fsm.send('arrive'); } // 持ち場へ戻る途中で仕事が来たら、そっちへ
     if (r.fsm.state === 'idle' && r.jobs.length && r.active) {
       const j = r.jobs[0], tx = j.tx, ty = j.ty + 0.35;
       const d = dist(r.x, r.y, tx, ty);
-      r.mv = { fx: r.x, fy: r.y, tx, ty, t: 0, dur: Math.max(0.18, (d / C.robotSpeed) * 1.5) };
+      r.mv = { fx: r.x, fy: r.y, tx, ty, t: 0, dur: Math.max(0.18, (d / C.robotSpeed) * 1.5) * (j.heavy ? 1.35 : 1) };
       if (Math.abs(tx - r.x) > 0.01) r.flip = tx < r.x;
       r.fsm.send('move');
+    } else if (r.fsm.state === 'idle' && r.active && r.home && r.idleT > 0.6) {
+      // 仕事がなければ持ち場へ戻る
+      const tx = r.home.x + 0.5, ty = r.home.y + 0.85, d = dist(r.x, r.y, tx, ty);
+      if (d > 0.05) { r.mv = { fx: r.x, fy: r.y, tx, ty, t: 0, dur: Math.max(0.25, (d / C.robotSpeed) * 2), home: true }; if (Math.abs(tx - r.x) > 0.01) r.flip = tx < r.x; r.fsm.send('move'); }
     }
     if (r.fsm.state === 'walk' && r.mv) {
       const m = r.mv; m.t += dt;
       const p = Math.min(1, m.t / m.dur), k = ease(p);
       r.x = m.fx + (m.tx - m.fx) * k; r.y = m.fy + (m.ty - m.fy) * k;
-      if (p >= 1) { r.mv = null; r.fsm.send('arrive'); r.fsm.send('work'); const j = r.jobs.shift(); if (j) finishJob(r, j); }
+      if (p >= 1) {
+        r.mv = null; r.fsm.send('arrive');
+        if (m.home) return;
+        const j = r.jobs.shift();
+        if (j && j.tool === 'home') { finishJob(r, j); return; }
+        r.fsm.send('work'); if (j) finishJob(r, j);
+      }
     }
   }
 
@@ -668,6 +735,7 @@
     const [sx, sy] = G.waypoints[0];
     const e = { kind, d, fsm: new SF.Fsm('enemy', kind), x: sx, y: sy + (G.rand() - 0.5) * 0.3, hp, maxHp: hp, wp: 1, mode: d.fly ? 'fly' : 'path', target: null, eatT: 0, eats: 0, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 };
     G.enemies.push(e);
+    G.emit('spawn', { e });
     G.sfx(kind === 'queen' ? 'boss_appear' : kind === 'crow' ? 'crow_caw' : 'enemy_spawn', { pan: -0.8, volume: kind === 'bug' ? 0.5 : 1 });
     if (kind === 'queen') G.emit('boss', { e });
   }
@@ -676,7 +744,9 @@
     if (e.hp <= 0) return;
     const sd = src && src.type && C.buildings[src.type];
     if (sd && e.d.fly && dmg > 0) dmg *= sd.antiAir == null ? 1 : sd.antiAir;   // 対空の倍率
-    const armor = Math.max(0, e.d.armor - ((sd && sd.pierce) || 0));            // 貫通: 装甲を無視
+    const flipped = e.flipT > 0;                                                // ひっくり返ったビートル: 装甲 0・ダメージ ×dmgMult
+    if (flipped && dmg > 0) dmg *= C.beetleFlip.dmgMult;
+    const armor = flipped ? 0 : Math.max(0, e.d.armor - ((sd && sd.pierce) || 0)); // 貫通: 装甲を無視
     const real = dmg > 0 ? Math.max(1, Math.ceil(dmg * C.armorMinRatio), Math.round(dmg - armor)) : 0;
     e.hp -= real;
     if (!real) return;
@@ -684,7 +754,7 @@
     e.flashT = 0.12;
     if (src && src.dmgDone != null) src.dmgDone += real;
     // ダメージ数字: 速い時は大きい数字だけ(数字が画面を埋めないように)
-    if (G.speed < 8 || real >= 20) G.floatText(String(real), e.x, e.y - 0.8, real >= 20 ? '#ffb040' : '#ffe28a', real >= 20);
+    if (G.speed < 8 || real >= 20 || flipped) G.floatText(String(real), e.x, e.y - 0.8, flipped ? '#ff9040' : real >= 20 ? '#ffb040' : '#ffe28a', real >= 20 || flipped);
     G.emit('hit', { e, dmg: real });
     if (e.hp <= 0) {
       e.fsm.send('kill');
@@ -699,6 +769,19 @@
       G.emit('kill', { e, reward });
       if (e.kind === 'queen') { G.bosses++; G.bossKilledTonight = true; G.bossAlive = false; G.say('女王イナゴを倒したメモ!!やったメモーー!', 'cheer'); }
     } else { G.sfx('enemy_hit', Object.assign({ volume: 0.6 }, panX(e.x))); if (e.fsm.can('hurt')) e.fsm.send('hurt'); }
+  };
+  // 甲殻ビートルの弱点: かかし灯台の光で目がくらんでひっくり返る(C.beetleFlip.time 秒、装甲 0・ダメージ ×dmgMult)。
+  // 起き上がってから cooldown 秒はひっくり返らない。戻り値: ひっくり返ったら true
+  G.flipEnemy = function (e, src) {
+    if (!live(e) || e.kind !== 'beetle' || e.flipT > 0 || e.flipCd > 0 || !e.fsm.can('dazzle')) return false;
+    const F = C.beetleFlip;
+    e.flipT = F.time; e.eatT = 0; e.flips = (e.flips || 0) + 1;
+    e.fsm.send('dazzle');
+    G.floatText('ひっくり返った!', e.x, e.y - 1.3, '#ffd070', true);
+    G.sfx('enemy_hit', Object.assign({ volume: 0.9 }, panX(e.x)));
+    G.emit('flip', { e, src });
+    G.explain('beetleFlip', '甲殻ビートルがひっくり返ったメモ!かかし灯台の光で目がくらむのが弱点メモ。' + F.time + '秒のあいだ装甲0でダメージ×' + F.dmgMult + '!今のうちにやっつけるメモ!');
+    return true;
   };
   // 道ばたの肥えた土: 倒れた場所の近くのふつう土・栄養土が、何体か倒れるごとに1段階よくなる
   function fertileDeath(ex, ey) {
@@ -828,6 +911,12 @@
     e.flashT = Math.max(0, e.flashT - dt); e.kbx *= Math.max(0, 1 - dt * 12); e.kby *= Math.max(0, 1 - dt * 12);
     if (!live(e)) return;
     if (e.slowT > 0) e.slowT -= dt;
+    if (e.flipCd > 0) e.flipCd -= dt;
+    if (e.flipT > 0) { // ひっくり返ってジタバタ中(動けない)
+      e.flipT -= dt;
+      if (e.flipT <= 0) { e.flipT = 0; e.flipCd = C.beetleFlip.cooldown; e.fsm.send('recover'); }
+      return;
+    }
     if (e.kind === 'queen' && (G.roarT -= dt) <= 0) { G.roarT = 6 + (G.nightT * 7.3) % 4; G.sfx('boss_roar'); }
     // 柵をかじっている
     if (e.mode === 'chew') {
@@ -922,7 +1011,7 @@
       G.emit('fire', { b, tgt });
       if (d.proj === 'pulse') {
         // かかし灯台: 範囲内の敵をまとめて減速
-        for (const e of G.enemies) if (live(e) && (!e.d.fly || st.air) && dist(b.x + 0.5, b.y + 0.5, e.x, e.y) <= st.range + 0.5) { e.slow = Math.max(e.slowT > 0 ? e.slow : 0, st.slow); e.slowT = st.slowTime; if (st.dmg) G.hurtEnemy(e, st.dmg, b); }
+        for (const e of G.enemies) if (live(e) && (!e.d.fly || st.air) && dist(b.x + 0.5, b.y + 0.5, e.x, e.y) <= st.range + 0.5) { e.slow = Math.max(e.slowT > 0 ? e.slow : 0, st.slow); e.slowT = st.slowTime; if (d.flip && G.flipEnemy(e, b)) b.flips = (b.flips || 0) + 1; if (st.dmg) G.hurtEnemy(e, st.dmg, b); }
         G.fx.push({ ref: d.fx, x: b.x + 0.5, y: b.y + 0.5, t: 0 });
         G.emit('pulse', { b, r: st.range + 0.5 });
       } else {

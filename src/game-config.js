@@ -35,7 +35,7 @@ SF.CFG = {
   // ---- AP と電力 ----
   apFirst: 6,                 // ロボ1体目のAP
   apClone: 4,                 // クローン1体ごとのAP
-  freeAp: ['harvest', 'repair'], // AP を使わない行動(収穫は遠い畑でも 0AP。柵の修理はお金だけ)
+  freeAp: ['harvest', 'repair', 'home'], // AP を使わない行動(収穫はロボの範囲の外でも 0AP。柵の修理はお金だけ。ロボの持ち場を動かすのもただ)
   robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
   housePowerCap: 12,          // 母屋だけで貯められる電力(10→12: 朝にロボとろ過装置が4使っても、夜のワナに8残る)
   wireRange: 4,               // 電源・電柱から電線が届くマス数
@@ -73,7 +73,7 @@ SF.CFG = {
     // ---- ワナ(TRAP_STATS.md)。proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
     //   antiAir = 飛ぶ敵(カラス)へのダメージ倍率(0 なら空に当たらない)、pierce = 無視できる装甲の量(貫通)
     sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, antiAir: 1.5, pierce: 0, proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスに強い(対空×1.5)' },
-    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  interval: 1.5, range: 2, splash: 0, slow: 0.3, nightPower: 1, antiAir: 1,   pierce: 0, proj: 'pulse', slowTime: 1.8, fx: 'fx.shock', note: '光で周りの敵をまとめて遅くする(ダメージなし)' },
+    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  interval: 1.5, range: 2, splash: 0, slow: 0.3, nightPower: 1, antiAir: 1,   pierce: 0, proj: 'pulse', slowTime: 1.8, fx: 'fx.shock', flip: true, note: '光で周りの敵をまとめて遅くする(ダメージなし)。甲殻ビートルは目がくらんでひっくり返る(弱点!)' },
     tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, interval: 2.0, range: 3, splash: 1, slow: 0,   nightPower: 3, antiAir: 0.5, pierce: 2, proj: 'shell', projTime: 0.6, fx: 'fx.poison', note: '砲弾で範囲攻撃。装甲を2つらぬく。空には弱い(対空×0.5)' },
   },
   // ワナの強化(Lv1〜3)。costMul=建設費に対する強化費、dmg/rate=倍率、range/slow/splash=足し算
@@ -97,8 +97,13 @@ SF.CFG = {
     smellMax: 12,
     waterReach: 4,            // ろ過装置・パイプから水やりが届くマス数(届かない作物は育たない)
     pipeLink: 4,              // パイプどうし・ろ過装置とパイプがつながる距離
-    farDist: 5,               // 母屋からこのマス数(縦横の合計)より遠い場所の作業は
-    farExtraAp: 1,            //   AP がこれだけ多くかかる
+    // ロボの作業範囲: ロボ(本体・クローン)ごとに「持ち場」があり、そこから robotRadius マス以内(たて・よこ・ななめ、
+    // 9x9 の四角)の作業は AP 1。どのロボの範囲にも入っていないマスの作業は farExtraAp だけ多くかかる(AP 2。大変!)。
+    // 持ち場は昼にロボのメニューの【持ち場を動かす】/ マスのメニューの【ロボの持ち場をここに】で自由に変えられる(AP なし)
+    robotRadius: 4,
+    farExtraAp: 1,
+    // 持ち場の最初の位置(ロボの番号順。本体は母屋の左、クローンは道ぞいに広がるように)。置けない時はいちばん近い置けるマス
+    robotHomes: [[25, 6], [19, 5], [18, 12], [11, 6], [8, 10], [3, 4], [13, 12], [2, 9]],
     // 道ばたの肥えた土: 敵が倒れた場所から fertileRadius マス以内の「ふつう土・栄養土」は、
     // fertileDeaths 体ぶん倒れるごとに土が1段階よくなる(特上土まで)。道ばたの畑は危ないけど、そのぶん肥える。
     fertileRadius: 1,
@@ -144,6 +149,9 @@ SF.CFG = {
     crow:   { name: 'メテオカラス',   hp: 15,  armor: 0, speed: 1.5, target: 'crop',  reward: 4,   dmg: 1, fly: true },
     queen:  { name: '女王イナゴ',     hp: 420, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true, fenceDmg: 30 },
   },
+  // ---- 甲殻ビートルの弱点: かかし灯台の光で目がくらんで、ひっくり返る ----
+  // ひっくり返っている間(time 秒)は動けず、装甲 0・受けるダメージ ×dmgMult。起き上がってから cooldown 秒は、また光を浴びてもひっくり返らない
+  beetleFlip: { time: 3, dmgMult: 1.5, cooldown: 6 },
   // ---- 柵と回り道 ----
   fenceChewTime: 0.6,         // 柵を1回かじるのにかかる秒数
   fenceDetour: 7,             // 回り道の計算: 柵のマスは「この数 + 残りHP/10」マスぶん遠いとみなす(回り道が長すぎるなら、かじって通る)

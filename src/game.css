@@ -528,3 +528,211 @@ i.moonI { background: #e8e0ff; box-shadow: inset -5px -2px 0 #8a70c0, 0 0 8px #a
 #chainTip b { color: #fff; }
 #chainTip kbd { font-size: .85em; }
 @keyframes chainIn { from { opacity: 0; transform: translate(-50%, 4px); } }
+
+/* ---- AP 2(ロボの作業範囲の外): 「大変だねぇ」の表現(game-menu.js の costHtml / 情報カード、game-ui.js の AP の丸) ---- */
+.cc.heavy { color: #ff7a6a; box-shadow: 0 0 0 1px #ff6a5ab0; background: #3a0a12c0; position: relative; padding-right: .9em; animation: hvWob 1.1s ease-in-out infinite; }
+.cc.heavy .ap2 { display: inline-flex; }
+.cc.heavy .ap2 .ic { filter: hue-rotate(-40deg) saturate(1.8) brightness(1.05); }
+.cc.heavy .ap2 .ic + .ic { margin-left: -.45em; transform: translateY(1px); }
+i.sweat { display: inline-block; width: .42em; height: .55em; background: linear-gradient(#e8f6ff, #6ac0ff); border-radius: 50% 50% 50% 50% / 70% 70% 40% 40%; clip-path: polygon(50% 0, 100% 60%, 85% 100%, 15% 100%, 0 60%); animation: sweatDrop 1.1s ease-in infinite; }
+.cc.heavy i.sweat { position: absolute; right: .18em; top: -.15em; }
+#tip .tact.heavy { color: #ff9a80; border-top-style: dashed; }
+#tip .tact.heavy i.sweat { margin-right: .1em; }
+.row.heavy { color: #ff9a80 !important; }
+.row.robot { color: #ffd890; }
+@keyframes sweatDrop { 0% { transform: translateY(-2px); opacity: 0; } 20% { opacity: 1; } 80% { transform: translateY(4px); opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
+@keyframes hvWob { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }
+.chip .pips i.hv { background: linear-gradient(#ffb0a0, #ff4a3a); box-shadow: 0 0 4px #ff4a3a; animation: apDrain2 1.05s cubic-bezier(.5, 0, .9, .4) forwards; }
+.chip .pips i.hv + i.hv { animation-delay: .12s; }
+@keyframes apDrain2 { 0% { transform: translateY(0) scale(1.35); } 18% { transform: translateY(-2px) scale(1.2, .8); } 40% { transform: translateY(0) rotate(-12deg); } 100% { transform: translateY(9px) rotate(25deg) scale(.6); opacity: 0; } }
+.chip.heavy { animation: apChipHeavy .5s ease-out; box-shadow: 0 0 0 1px #ff6a5a, 0 0 10px #ff4a3a80; }
+@keyframes apChipHeavy { 0% { transform: translateY(0); } 20% { transform: translateY(3px) scale(1.04, .94); } 45% { transform: translateY(-1px); } 70% { transform: translateY(1px); } 100% { transform: none; } }
+.st.flip .spr { width: calc(8px * var(--t)); height: calc(8px * var(--t)); background-size: contain; image-rendering: pixelated; }
+
+/* ================= スマホ・タブレット(タッチ)================= */
+/* html.touch: 指で遊ぶ(game-ui.js の setTouch)。html.mob: 横長の小さい画面のレイアウト。html.portrait: 縦持ち(横向きにしてね) */
+#rotate, #talkMin, #fsBtn, .tkeys { display: none; }
+#fsBtn { pointer-events: auto; width: calc(11px * var(--s)); height: calc(11px * var(--s)); padding: 3px; border-radius: 50%; color: var(--cyan); justify-content: center; flex: none; }
+html.touch, html.touch body { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.touch #cv { touch-action: none; cursor: default; }
+.touch button { touch-action: manipulation; }
+.touch .gbody, .touch .gpanel, .touch #modal .box, .touch .menu, .touch .flyout, .touch #info, .touch #talk .tbody, .touch .tpanel { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.touch #sub { touch-action: pan-x; }
+/* キーボードの札・キーの説明はタッチでは出さない */
+.touch kbd, .touch .mf, .touch #dbgBtn, .touch .snd input, .touch #modal p.mkeys { display: none !important; }
+.touch #modal p.tkeys { display: block; }
+.touch #modal p.tkeys b { display: inline-block; margin: 0 .25em 0 .8em; padding: 0 .45em; border-radius: 4px; background: #0006; border: 1px solid #ffffff30; color: #e8dcff; }
+.touch #fsBtn { display: inline-flex; }
+.touch .mi:hover:not(.open):not(.kf) { background: none; box-shadow: none; } /* 指で触ったあとに「乗せた」色が残らない */
+.touch button:hover:not(:disabled):not(.on):not(.night):not(.next):not(.helpq) { background: linear-gradient(#3e2c60, #2e2048); border-color: var(--line); }
+/* 道具をしまう ✕ */
+#tools button.cancel .xic { display: inline-flex; align-items: center; justify-content: center; font: bold 1.05em/1 sans-serif; color: #ff9a9a; width: auto; height: auto; }
+#tools button.cancel.armed { background: linear-gradient(#a03050, #6a1c34); border-color: #ff9ab0; box-shadow: 0 0 10px #ff6a8a80, inset 0 1px 0 #ffffff30; }
+#tools button.cancel.armed .xic { color: #fff; }
+#chainTip b.x { color: #ff9ab0; }
+
+/* ---- 縦持ち: 横向きにしてね ---- */
+html.portrait #rotate { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, #2a1850, #0e0818 75%); }
+#rotate b { font-size: 24px; color: var(--gold); letter-spacing: 2px; text-shadow: 0 3px 0 #6c2a6c; }
+#rotate span { font-size: 15px; color: #d8c8f0; line-height: 1.6; }
+#rotate button { font-size: 15px; padding: 10px 18px; min-height: 44px; margin-top: 6px; background: linear-gradient(#ffc060, #e09a3c); color: var(--ink); border-color: #ffe0a0; }
+#rotate .rot-phone { position: relative; width: 58px; height: 100px; border: 5px solid var(--cyan); border-radius: 12px; box-shadow: 0 0 20px #80f0ff60; animation: rotPhone 2.4s ease-in-out infinite; margin-bottom: 18px; }
+#rotate .rot-phone::before { content: ''; position: absolute; left: 50%; bottom: 4px; width: 12px; height: 4px; margin-left: -6px; border-radius: 2px; background: var(--cyan); }
+#rotate .rot-phone i { position: absolute; inset: 8px 6px 14px; border-radius: 3px; background: linear-gradient(#3a2a70, #6a3a50); }
+#rotate .rot-phone i::after { content: '↻'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: bold 26px/1 sans-serif; color: var(--gold); }
+@keyframes rotPhone { 0%, 20% { transform: rotate(0); } 55%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+html.portrait #app > :not(#rotate) { visibility: hidden; }
+html.portrait .tutLayer, html.portrait #dbgBtn { display: none !important; }
+
+/* ---- スマホ横持ちのレイアウト ---- */
+/* 盤面(#stage)を真ん中に高さいっぱい。左の列 = 道具(耕す〜建設・しまう)、右の列 = コマンド(出荷〜夜にする)。どちらも 6 段で 44px 以上 */
+html.mob, html.mob body { background: #0e0818; }
+.mob #app { display: grid; grid-template-columns: var(--rail) auto var(--rail); grid-template-rows: repeat(6, minmax(0, 1fr)); column-gap: var(--gap); row-gap: 4px;
+  justify-content: center; align-content: stretch; align-items: stretch; height: 100%;
+  padding: max(2px, env(safe-area-inset-top)) max(2px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(2px, env(safe-area-inset-left)); }
+.mob #stage { grid-column: 2; grid-row: 1 / -1; align-self: center; border-radius: 4px; box-shadow: 0 0 0 1px #3a2660; }
+.mob #toolbar, .mob #tools { display: contents; }
+.mob #tools .gap { display: none; }
+.mob #tools button { grid-column: 1; width: 100%; height: 100%; min-height: 44px; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 1px;
+  font-size: 12.5px; line-height: 1.1; white-space: nowrap; border-radius: 9px; }
+.mob #tools button .tl { display: none; }
+.mob #tools button[data-short]::after { content: attr(data-short); font-size: 12.5px; font-weight: bold; letter-spacing: -.02em; }
+.mob #tools button[data-cmd="buyfert"]::after, .mob #tools button[data-cmd="guard"]::after { font-size: 11.5px; }
+.mob #toolbar #tools .ic { width: 22px; height: 22px; font-size: 14px; line-height: 22px; }
+.mob #tools button[data-cmd] { grid-column: 3; }
+.mob #tools button[data-tool="till"] { grid-row: 1; } .mob #tools button[data-tool="fert"] { grid-row: 2; } .mob #tools button[data-tool="plant"] { grid-row: 3; }
+.mob #tools button[data-tool="harvest"] { grid-row: 4; } .mob #tools button[data-tool="build"] { grid-row: 5; } .mob #tools button[data-cmd="cancel"] { grid-row: 6; grid-column: 1; }
+.mob #tools button[data-cmd="rocket"] { grid-row: 1; } .mob #tools button[data-cmd="refine"] { grid-row: 2; } .mob #tools button[data-cmd="clone"] { grid-row: 3; }
+.mob #tools button[data-cmd="buyfert"] { grid-row: 4; } .mob #tools button[data-cmd="guard"] { grid-row: 5; } .mob #tools button[data-cmd="night"] { grid-row: 6; }
+.mob #tools button[data-cmd="cancel"] .xic { font-size: 20px; }
+/* 選択肢の帯(タネ・建物・夜の速度): 盤面の下、メモリの吹き出しの上に重ねる。横にスクロール */
+.mob #sub { position: fixed; z-index: 14; left: calc(var(--stL) + 4px); bottom: calc(var(--stB) + var(--talkH) + 6px); max-width: calc(var(--stW) - 8px); margin: 0; min-height: 0; padding: 4px;
+  display: flex; flex-wrap: nowrap; gap: 5px; overflow-x: auto; overflow-y: hidden; border-radius: 12px; background: #140a28d8; border: 1px solid #6c4ca0a0; box-shadow: 0 4px 14px #0008; scrollbar-width: none; }
+.mob #sub::-webkit-scrollbar { display: none; }
+.mob #sub .hint { display: none; }
+.mob #sub:not(:has(button)) { display: none; }
+.mob #sub button { flex: none; min-height: 44px; padding: 2px 9px; font-size: 13px; border-radius: 9px; }
+.mob #sub button small { font-size: 11.5px; }
+.mob #sub button.bb { padding: 2px 8px; font-size: 12.5px; }
+.mob #sub button.bb small { top: -2px; right: -2px; font-size: 11px; padding: 0 3px; }
+.mob #sub { padding-top: 7px; }
+.mob #sub .lbl { font-size: 13px; align-self: center; white-space: nowrap; }
+.mob #sub button.spd { min-width: 62px; min-height: 46px; font-size: 16px; }
+.mob #toolbar #sub .spr.mini { width: 24px; height: 24px; }
+:root { --talkH: 44px; }
+html.talkmin { --talkH: 26px; }
+/* HUD: 盤面の上の帯に小さく。細かい内訳(AP の丸・バー・+/日)は出さない */
+.mob #hud { height: auto; padding: 2px 3px; gap: 2px; background: linear-gradient(#140a28e8, #140a28b0 75%, #140a2800); }
+.mob .hrow { height: 22px; gap: 3px; }
+.mob .hrow.r2 { height: 19px; }
+.mob .chip { font-size: 12.5px; padding: 0 5px 0 3px; gap: 2px; border-radius: 11px; }
+.mob .r2 .chip { font-size: 12px; }
+.mob .chip .pips, .mob .chip .bar, .mob .chip small, .mob .chip .sub, .mob .chip .lbl:not(.v2) { display: none; }
+.mob .chip .ic { width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
+.mob .chip .spr.mini { width: 16px; height: 16px; }
+.mob .chip i.sun, .mob .chip i.moon, .mob .chip i.dusk { width: 11px; height: 11px; }
+.mob .chip .boss { font-size: .85em; }
+.mob .helpq, .mob .snd button, .mob #fsBtn { width: 30px; height: 30px; margin-top: 4px; font-size: 17px; position: relative; }
+.mob .snd { height: auto; }
+.mob .helpq::after, .mob .snd button::after, .mob #fsBtn::after { content: ''; position: absolute; inset: -7px -3px; } /* 指で押しやすいよう、見た目より広く */
+.mob #fsBtn { margin-left: 3px; }
+.mob .delta { font-size: 11px; }
+/* メモリ: 2行の小さな吹き出し(▾ でさらに1行に) */
+.mob #talk { left: 3px; right: 3px; bottom: 2px; height: var(--talkH); padding: 3px 34px 3px 3px; font-size: 12.5px; line-height: 1.3; gap: 5px; align-items: flex-start; border-radius: 8px; }
+.mob #portrait { width: 34px; height: 34px; border-radius: 5px; }
+.mob #talk .tbody { max-height: 100%; overflow-y: auto; padding-top: 0; }
+.mob #talk.more::after { right: 36px; bottom: 1px; }
+.mob #talkMin { display: flex; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; justify-content: center; font-size: 15px; border-radius: 8px; }
+.mob #talkMin::after { content: ''; position: absolute; inset: -6px -2px; }
+html.mob.talkmin #portrait { width: 18px; height: 18px; }
+html.mob.talkmin #talk { align-items: center; }
+html.mob.talkmin #talk .tbody { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mob.talkmin #talkMin { width: 26px; height: 22px; }
+/* 連続で置ける案内・トースト */
+.mob #chainTip { bottom: calc(var(--talkH) + 62px); font-size: 12px; }
+.mob #toast { top: 48px; font-size: 13px; white-space: normal; max-width: 92%; text-align: center; padding: .3em 1em; border-radius: 1.2em; }
+/* マスのメニュー・サブメニュー・情報カード・ワナのパネル: 盤面からはみ出さず、中でスクロール */
+.mob .menu { min-width: 210px; max-width: min(300px, 62%); max-height: calc(100% - 8px); overflow-y: auto; overscroll-behavior: contain; }
+.mob .mi { padding: 6px 6px; min-height: 40px; }
+.mob .mh { padding: 0 4px 3px; }
+.mob .flyout { max-height: calc(100% - 8px); overflow-y: auto; overscroll-behavior: contain; min-width: 190px; max-width: min(300px, 62%); }
+.mob .flyout.build { width: min(400px, calc(100% - 8px)); max-width: none; }
+.mob .flyout .grid { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; }
+.mob .bc { min-height: 58px; padding: 3px 2px; }
+.mob .bc .nm, .mob .bc .pr { font-size: 12px; }
+.mob .detail { height: auto; min-height: 0; }
+.mob .hintline { padding: 4px 0; }
+.mob #tip { max-width: min(270px, 70%); font-size: 12.5px; padding: 5px 8px; }
+.mob #info { top: 50px; right: 4px; width: min(270px, 48%); max-height: calc(100% - 54px); overflow-y: auto; overscroll-behavior: contain; padding: 5px 7px; }
+.mob #info .x { min-width: 34px; min-height: 34px; }
+.mob #info .seg, .mob #info .ibtn button { min-height: 36px; }
+.mob #bpop { width: min(380px, calc(100% - 8px)); max-height: calc(100% - 60px); overflow: hidden; }
+.mob .pcard { width: min(270px, 50%); bottom: calc(var(--talkH) + 8px); left: 4px; font-size: 12px; max-height: calc(100% - var(--talkH) - 60px); overflow-y: auto; }
+.mob .fhint { font-size: 12px; padding: 2px 8px; }
+/* ダイアログ(タイトル・ロケット・報酬・ゲームオーバー) */
+.mob #modal .box { max-width: 96%; max-height: calc(100% - 10px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px; }
+.mob #modal .logo { font-size: 12px; letter-spacing: 5px; }
+.mob #modal h1 { font-size: 30px; margin-bottom: 2px; }
+.mob #modal h2 { font-size: 17px; margin-bottom: 6px; }
+.mob #modal p { font-size: 13.5px; margin: 4px 0; }
+.mob #modal p.keys { font-size: 12.5px; margin-top: 6px; line-height: 1.9; }
+.mob #modal .cards { flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.mob #modal .card { width: auto; flex: 1 1 150px; max-width: 240px; padding: 8px; font-size: 13px; }
+.mob #modal .big { font-size: 16px; min-height: 44px; padding: 6px 22px; margin: 4px; }
+.mob #modal table { font-size: 13.5px; margin: 4px auto; }
+/* 紙芝居・ヘルプ */
+.mob .gpanel { width: 98%; max-height: 98%; padding: 5px 8px; }
+.mob .gbook.intro .gpanel { width: 96%; overflow-y: auto; }
+.mob .gnav { margin-top: 4px; }
+.mob .gnav button.big, .mob .gnav button { min-height: 40px; font-size: 14.5px; }
+.mob .pg h2 { font-size: 17px; margin-top: 2px; }
+.mob .pg p { font-size: 13px; line-height: 1.5; }
+.mob .art { height: calc(100px * var(--s)); }
+.mob .ghead { gap: 3px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.mob .ghead .gt { font-size: 14px; margin-right: 2px; white-space: nowrap; }
+.mob .ghead .tab { font-size: 13px; min-height: 38px; padding: 3px 7px; white-space: nowrap; flex: none; }
+.mob .ghead .x { min-width: 40px; min-height: 38px; font-size: 18px; }
+.mob .gbody { font-size: 13px; }
+.mob .gbody h3 { font-size: 13.5px; }
+.mob .gbody button { min-height: 40px; font-size: 13.5px; }
+.mob .loopNote, .mob .fnote, .mob .phfoot { font-size: 13px; }
+.mob .loopTab { gap: 10px; }
+.mob .phases { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.mob .phases .pht { font-size: 14px; }
+.mob .phases ul { font-size: 12.5px; }
+.mob .gloss { grid-template-columns: repeat(3, 1fr); }
+.mob .gi b { font-size: 12.5px; } .mob .gi small { font-size: 12px; }
+.mob .fnode b { font-size: 12px; } .mob .fnode small { font-size: 10.5px; }
+.mob .flowsvg .elab { font-size: 11px; }
+/* チュートリアル */
+.mob .tutLayer .tpanel { width: min(250px, 40vw); padding: 4px 7px; font-size: 12.5px; margin-top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.mob .tpanel .tn { font-size: 13.5px; }
+.mob .tpanel .twarn { font-size: 12px; }
+.mob .tpanel .tb button { font-size: 12px; min-height: 32px; padding: 2px 6px; white-space: normal; line-height: 1.15; }
+.mob .tpanel .th .spr.mini { width: 18px; height: 18px; }
+.mob .tutLayer .lbl { font-size: 13px; padding: 3px 9px; }
+.mob .tutLayer .arrow i { font-size: 24px; }
+/* 運命のサイコロ(game-dice.css の最小の大きさを小さい画面に合わせる) */
+.mob .dz-badge { font-size: max(20px, 6.4cqmin); }
+.mob .dz-sub { font-size: max(14px, 3.4cqmin); }
+.mob .dz-sum { font-size: max(36px, 13cqmin); }
+.mob .dz-sum small { font-size: max(16px, 5cqmin); }
+.mob .dz-stamp { font-size: max(22px, 8cqmin); }
+.sw.bot { background: rgba(255, 170, 60, .16); border: 1px dashed rgba(255, 200, 110, .95); }
+.touch #modal p.tkeys span { white-space: nowrap; display: inline-block; }
+/* ヘルプ「ゲームの流れ」の輪: 文字が 12px 以上でも重ならないよう、スマホでは px で大きさを決める */
+.mob .loopTab .loop { width: 340px; height: 230px; }
+.mob .loopTab .loop .ring { width: 120px; height: 120px; }
+.mob .loopTab .loop .lp { width: 112px; }
+.mob .loop .lp b { font-size: 12.5px; } .mob .loop .lp small { font-size: 11px; }
+.mob .loopTab .loopNote { max-width: 46%; }
+.mob .dz-panel { inset: 1.5cqh 3cqw; gap: .6cqh; }
+.mob .dz-table { height: 33cqh; }
+.mob .dz-tbl { font-size: max(14px, 3.3cqmin); }
+.mob .dz-effect { font-size: max(15px, 4.6cqmin); }
+.mob .dz-talk { font-size: max(13.5px, 3.3cqmin); padding: .3em .8em .3em .4em; }
+.mob .dz-card { font-size: max(14px, 3.4cqmin); }
+.mob .dz-prompt { font-size: max(15px, 4cqmin); }
+.mob .dz-zoro { font-size: max(34px, 13cqmin); }
+.mob .pcard { bottom: calc(var(--talkH) + 64px); max-height: calc(100% - var(--talkH) - 116px); }

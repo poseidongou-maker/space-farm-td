@@ -519,3 +519,11 @@ i.moonI { background: #e8e0ff; box-shadow: inset -5px -2px 0 #8a70c0, 0 0 8px #a
 @keyframes hintIn { from { transform: translate(-50%, -60%) scale(.3); opacity: 0; } }
 .fhint.below { animation-name: hintInB; }
 @keyframes hintInB { from { transform: translate(-50%, 0) scale(.3); opacity: 0; } }
+
+/* 連続で置ける案内(タネまき・建設を持っている間、盤面の下・メモリ欄の上) */
+#chainTip { position: absolute; left: 50%; bottom: calc(20px * var(--s) + 9px); transform: translateX(-50%); z-index: 5; display: none; pointer-events: none; white-space: nowrap;
+  padding: .2em .9em; border-radius: 2em; background: #20143ad8; border: 1px solid #ffd27a90; color: #ffe9a8; font-size: .85em; box-shadow: 0 3px 10px #0007; }
+#chainTip.show { display: flex; align-items: center; gap: .35em; animation: chainIn .25s ease-out; }
+#chainTip b { color: #fff; }
+#chainTip kbd { font-size: .85em; }
+@keyframes chainIn { from { opacity: 0; transform: translate(-50%, 4px); } }

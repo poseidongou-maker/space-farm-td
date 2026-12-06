@@ -24,8 +24,21 @@ const fail = (m) => { console.log('FAIL: ' + m); process.exitCode = 1; };
 const ok = (cond, m) => { if (!cond) fail(m); };
 console.log('validate:', SF.validate().length, SF.validate().slice(0, 5));
 let t = 0; const frame = () => { t += 16.7; sb._raf(t); };
-G.newRun();
 const A = G.act;
+
+// ---- 最初から建っている施設(母屋の近くのソーラー・ろ過装置。1日目の朝から動く) ----
+{
+  const S0 = SF.game; S0.newRun(11);
+  const pre = C.start.buildings.map(([k, x, y]) => S0.tile(x, y));
+  ok(pre.every((t, i) => t.b && t.b.type === C.start.buildings[i][0] && t.type === 'soil') && S0.count('solar') === 1 && S0.count('filter') === 1, '最初からソーラーとろ過装置');
+  ok(pre.every((t) => S0.houseDist(t.x, t.y) <= 3 && !S0.isFar(t.x, t.y)), '母屋の近く');
+  ok(S0.water === C.buildings.filter.water && S0.watered(23, 4) && S0.watered(25, 9) && S0.buildings().find((b) => b.type === 'filter').fsm.state !== 'off', '1日目から浄水・水やり (water ' + S0.water + ')');
+  ok(S0.power === Math.min(C.housePowerCap, C.start.power + C.buildings.solar.gen) - C.robotPowerPerDay - C.buildings.filter.power, '1日目から発電 (power ' + S0.power + ')');
+  ok(S0.powered(24, 8) && S0.powered(22, 5) && !S0.powered(20, 5), 'ソーラーから電線が届く');
+  S0.act('plant', 23, 4, 'turnip'); S0.startNight(); S0.skipNight(); S0.setSpeed(16); for (let i = 0; i < 3000 && S0.phase === 'night'; i++) frame(); for (let i = 0; i < 3; i++) frame();
+  ok(S0.day === 2 && S0.tile(23, 4).c && S0.tile(23, 4).c.fsm.state === 'grown', '1日目にまいたルナカブが2日目に育つ');
+}
+G.newRun();
 A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('till', 23, 6); A('plant', 23, 4, 'turnip'); A('plant', 24, 4, 'turnip'); A('build', 23, 8, 'sprinkler');
 console.log('day1 money', G.money, 'ap', G.ap, 'toast', G.toastMsg);
 
@@ -228,13 +241,14 @@ function nightRun(speed, seed, fps) {
   TUT.start(true);
   const at = () => TUT.steps[TUT.idx] && TUT.steps[TUT.idx].id;
   ok(TUT.active && at() === 'solar' && G.guide.sticky, 'チュートリアル開始: ' + at());
-  A('build', 26, 5, 'solar'); ok(at() === 'filter', 'ソーラー → ' + at());
-  A('build', 24, 6, 'filter'); ok(at() === 'till', 'ろ過装置 → ' + at());
+  // ソーラーとろ過装置は最初から建っている → 「見る」ステップ(マウスを乗せる。Node ではとばす)
+  const pre = (k) => { const b = G.buildings().find((q) => q.type === k); return b ? [b.x, b.y] : [-1, -1]; };
+  const fs = HP.flowsFor(...pre('solar')); ok(fs && fs.some((f) => f.kind === 'power'), 'ソーラーの流れ');
+  TUT.skipStep(); ok(at() === 'filter', 'ソーラーを見る → ' + at());
+  TUT.skipStep(); ok(at() === 'till', 'ろ過装置を見る → ' + at());
   A('till', 23, 6); ok(at() === 'plant', '耕す → ' + at());
-  A('plant', 23, 6, 'turnip'); ok(at() === 'water', 'タネまき → ' + at());
-  const fl = HP.flowsFor(24, 6); ok(fl && fl.some((f) => f.kind === 'water') && fl.some((f) => f.kind === 'power'), 'ろ過装置の流れ(水・電気): ' + (fl || []).map((f) => f.kind));
-  const fs = HP.flowsFor(26, 5); ok(fs && fs.some((f) => f.kind === 'power'), 'ソーラーの流れ');
-  TUT.skipStep(); ok(at() === 'trap', '水 → ' + at());
+  A('plant', 23, 6, 'turnip'); ok(at() === 'trap', 'タネまき → ' + at());
+  const fl = HP.flowsFor(...pre('filter')); ok(fl && fl.some((f) => f.kind === 'water') && fl.some((f) => f.kind === 'power'), 'ろ過装置の流れ(水・電気): ' + (fl || []).map((f) => f.kind));
   A('build', 24, 8, 'sprinkler'); if (!G.tile(24, 8).b) console.log('trap build failed:', G.toastMsg, G.money, G.ap);
   ok(at() === 'night', 'ワナ → ' + at() + ' connected=' + G.tile(24, 8).b.connected);
   const ft = HP.flowsFor(24, 8); ok(ft && ft.some((f) => f.kind === 'power'), 'ワナへの電線の流れ');

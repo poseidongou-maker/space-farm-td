@@ -224,13 +224,13 @@
   // 各曲: bpm(1 拍 = 4 行)、groove(行の長さの比、はね)、key、echo(パルス2の "~" フレーム: d 行遅れ・音量 v・デューティ w)、
   // p1 p2 tr no = チャンネルごとのパターン、order = フレーム表("p1 p2 tr no" のパターン名、- は無音、~ はエコー)、loop = ループ先のフレーム番号。
   // 1 フレームの長さは一番長いパターンに合わせ、短いパターンは繰り返す。
-  var DAY_A = 'C G F G7 C Am F/G C', DAY_B = 'F G Em Am Dm G C G7';
+  var DAY_A = 'F Am Bb C F Dm Gm/C F', DAY_B = 'Bb C Am Dm Gm Am Bb C';
   var DUSK_A = 'Cm Ab Fm G Cm Ab Fm/G Cm', DUSK_B = 'Ab/Adim Bb/Bdim Cm/C#dim Ddim/D7 Fm Ab G G';
   var NI_I = 'Dm Dm Bb A', NI_A = 'Dm Dm Bb C Dm Dm Bb A', NI_B = 'Gm Gm Dm Dm Bb C A A', NI_C = 'F C Dm Bb Gm Bb A A';
   var BO_I = 'E5 E5', BO_A = 'E5 F5 E5 F5 E5 F5 C5 B5', BO_B = 'Am Am F F Dm C B B';
   var TI_I = 'D A', TI_A = 'D Bm G A D Bm G/A D', TI_B = 'Bm G D A Bm G Em A7';
   var RE_V = 'Cmaj7 Fmaj7 Cmaj7 G';
-  var DAY_BEAT = 'k.h.s.h.k.hhs.h.', NI_BEAT = 'k.h.s.hkk.h.s.h.', BO_BEAT = 'K.hhs.hKK.hhs.hs', TI_BEAT = 'k.h.s.h.k.k.s.h.';
+  var NI_BEAT = 'k.h.s.hkk.h.s.h.', BO_BEAT = 'K.hhs.hKK.hhs.hs', TI_BEAT = 'k.h.s.h.k.k.s.h.';
 
   var SONGS = {
     // タイトル: 希望に満ちた宇宙の冒険。D メジャー 126BPM。イントロ2小節 → A(エコー)→ B(スタブ)→ A(分散和音)
@@ -252,25 +252,44 @@
       },
       order: ['i i i i', 'a ~ a a', 'b b b b', 'a a2 a a'], loop: 1
     },
-    // 昼: のんびり陽気な農作業。C メジャー 116BPM、はね(シャッフル)。A(エコー)→ A(裏打ちスタブ)→ B(分散和音)→ A(エコー)
+    // 昼: のどかな田園。F メジャー 88BPM、ゆるいはね。歌えるメロディー(問い 4 小節 → 答え 4 小節)、長い音と息つぎ。
+    // 耳にやさしく: 主旋律は 50%/25% デューティでふわっと立ち上がって小さめに保つ(遅れてビブラート)、12.5% と高音域の長い音は使わない。
+    // 三角波のベースは根音と5度・歩くベース、ノイズは暗めのシェイカーだけ(キック・スネア無し)。
+    // イントロ2 → A(静かな分散和音)→ A'(変奏・エコー)→ B(IV・vi の色、8分の分散和音)→ A(内声の対旋律)→ 2小節の息つぎ → A へ
     day: {
-      bpm: 116, groove: [1.16, 0.84], key: 'C major', echo: { d: 3, v: 5, w: 0 },
+      bpm: 88, groove: [1.08, 0.92], key: 'F major', echo: { d: 3, v: 4, w: 2 }, dmcLevel: 80, // $4011 で三角波・ノイズを約 0.57 倍に
+      inst: {
+        m: { v: '5 8 9 9 8 8 8 7 7 7 7 6 6 6 6 5 | 5', d: '2', vib: '43', vd: 22 },        // 主旋律(50%、やわらかい立ち上がり)
+        n: { v: '5 8 9 9 8 8 7 7 7 6 6 6 6 5 | 5', d: '1 2 2 1', vib: '43', vd: 22 },    // 変奏(25% 寄り、少しだけ明るい)
+        k: { v: '3 5 6 6 6 5 5 5 5 5 5 4 | 4', d: '1', vib: '32', vd: 30 },                // 内声の対旋律(小さく)
+        B: { v: '15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 0' }, // 三角波ベース(少し切って息つぎ)
+        w: { v: '9 8 7 6 6 5 5 4 4 4 3 3 3 2 2 2 2 1 1 1 1 0', d: '2' },                  // ハープ風の分散和音(減衰)
+        nx: { v: '3 2 1 0', a: '4', d: '0' },                                               // 暗めのシェイカー(ノイズ周期を下げる)
+        nh: { v: '4 3 2 1 0', a: '4', d: '0' }
+      },
       p1: {
-        i: 'r:16 r:8 g4@a:2 a4:2 b4:2 d5:2',
-        a: ['c5@a:3 c5:1 e5:2 g5:2 a5:3 g5:1 e5:4  f5:2 e5:2 d5:2 c5:2 d5:4 g4:4  a5:3 a5:1 c6:2 a5:2 g5:3 f5:1 e5:4  d5:2 e5:2 f5:2 e5:2 d5:6 r:2',
-            'c5:3 c5:1 e5:2 g5:2 c6:3 b5:1 c6:4  e6:2 d6:2 c6:2 b5:2 a5:4 e5:4  f5:2 a5:2 c6:2 a5:2 g5:2 b5:2 d6:2 b5:2  c6:4 g5:2 e5:2 c5D06:4 r:4'],
-        b: ['a5@l:2 r:2 a5:2 c6:2 a5:2 g5:2 f5:4  g5:2 r:2 g5:2 b5:2 g5:2 f5:2 d5:4  e5:2 g5:2 b5:2 e6:2 d6:3 b5:1 g5:4  a5:2 c6:2 e6:4 d6:2 c6:2 a5:4',
-            'f5:3 e5:1 f5:2 a5:2 d6:4 c6:4  b5:3 a5:1 b5:2 d6:2 g6:8  e6:2 d6:2 c6:2 g5:2 e5:2 g5:2 c6:4  b5@a:2 a5:2 g5:2 f5:2 d5:2 b4:2 g4U01:4']
+        i: 'r:32',
+        a: ['a4@m:4 c5:4 f5:6 e5:2  e5:4 c5:4 a4:8  d5:4 f5:4 bb5:6 a5:2  g5:12 r:4',
+            'a4:4 c5:4 f5:6 g5:2  a5:4 f5:4 d5:8  d5:4 bb4:2 d5:2 c5:6 e5:2  f5:12 r:4'],
+        v: ['a4@n:4 c5:4 f5:6 e5:2  e5:2 d5:2 c5:4 a4:8  d5:4 f5:4 bb5:4 a5:2 g5:2  c6:6 bb5:2 g5:8',
+            'a5:6 g5:2 f5:4 c5:4  d5:4 f5:4 a5:8  g5:4 bb5:2 a5:2 g5:6 e5:2  f5:12 r:4'],
+        b: ['f5@m:6 d5:2 bb4:8  g5:6 e5:2 c5:8  a5:6 g5:2 e5:4 c5:4  d5:12 r:4',
+            'bb4:4 d5:4 g5:6 f5:2  e5:4 c5:4 a5:6 g5:2  f5:4 d5:4 bb5:4 a5:4  g5:6 a5:2 g5:4 e5:4'],
+        t: 'r:32'
       },
-      p2: { s: stabs(DAY_A, '..x...x...x...x.', 4, 's', 9), b: broken(DAY_B, '0.1.2.1.0.1.2.1.', 4, 'b', 7) },
-      tr: { i: bassLine('C G7', 'R...O...5...O...', 2, 't'), a: bassLine(DAY_A, 'R...O...5...O...', 2, 't'), b: bassLine(DAY_B, 'R...3...5...a...', 2, 't') },
+      p2: {
+        i: broken('F C', '0.1.2.3.4.3.2.1.', 3, 'w', 5),
+        r: broken(DAY_A, '0...1...2...1...', 3, 'w', 6),
+        b: broken(DAY_B, '0.1.2.3.4.3.2.1.', 3, 'w', 5),
+        k: 'a4@k:16 g4:16 f4:16 e4:16  a4:8 c5:8 a4:16 bb4:8 g4:8 a4:12 r:4'
+      },
+      tr: { i: bassLine('F C', 'R.......5.......', 1, 'B'), a: bassLine(DAY_A, 'R.......5...3...', 1, 'B'),
+            a2: bassLine(DAY_A, 'R...5...O...5...', 1, 'B'), b: bassLine(DAY_B, 'R...3...5...a...', 1, 'B') },
       no: {
-        i: DAY_BEAT + 'k.h.s.h.s.s.SSSS',
-        a: 'C.h.s.h.k.hhs.h.' + rep(DAY_BEAT, 2) + 'k.h.s.h.k.h.s.ss' + rep(DAY_BEAT, 3) + 'k.h.s.s.s.sSsSSS',
-        a2: 'C.o.s.o.k.ohs.o.' + rep('k.o.s.o.k.ohs.o.', 2) + 'k.h.s.h.k.h.s.ss' + rep('k.o.s.o.k.ohs.o.', 3) + 'k.h.s.s.s.sSsSSS',
-        b: 'C.h.s.hkk.h.s.h.' + rep('k.h.s.hkk.h.s.h.', 6) + 'k.s.s.s.ssssSSSS'
+        x: rep('..x...x...x...x.', 3) + '..x...x.........',
+        h: rep('..x...h...x...h.', 3) + '..x...h...x.x.x.'
       },
-      order: ['i - i i', 'a ~ a a', 'a s a a2', 'b b b b', 'a ~ a a'], loop: 1
+      order: ['i i i -', 'a r a -', 'v ~ a2 x', 'b b b h', 'a k a2 x', 't i i -'], loop: 1
     },
     // 夕方: 昼のモチーフを C マイナーで和声づけし直し、時計のチクタク。B で半音ずつ上がって緊張が高まる。108BPM
     dusk: {
@@ -628,6 +647,13 @@
   // ---------------------------------------------------------------- 再生(プレイヤー)
   var tempoTarget = 1;
   var chMute = {};         // 確認用: チャンネルを消す
+  // DPCM の出力レベル($4011)を上げたままにすると、実機の非線形ミキサーで三角波とノイズが小さくなる(よく使われた技)。
+  // 曲の dmcLevel(0..127、既定 0 = 変化なし)→ 三角波・ノイズに掛ける倍率(nesdev のミキサー式の差分から)
+  function tndScale(lv) {
+    lv = clamp(+lv || 0, 0, 127);
+    function tnd(tri, dmc) { var x = tri / 8227 + dmc / 22638; return x > 0 ? 159.79 / (1 / x + 100) : 0; }
+    return (tnd(15, lv) - tnd(0, lv)) / tnd(15, 0);
+  }
   function rowDur(p, r) {
     var s = p.song, gr = s.groove;
     return 60 / (s.bpm * 4) / p.mult * (gr ? gr[r % gr.length] : 1);
@@ -651,7 +677,7 @@
       if (kickF.length) { mute = {}; kickF.forEach(function (k0) { for (var j = 0; j < 4; j++) mute[k0 + j] = 1; }); }
       var nf = noteFrames(kind, e, inst(s, e.i), n, mids, p.prev[ch], mute);
       p.prev[ch] = nf.end;
-      p.v[ch] = voice(g, out, kind, t, nf.frames, AMP[kind]);
+      p.v[ch] = voice(g, out, kind, t, nf.frames, AMP[kind] * (kind === 'tri' ? p.tnd : 1));
     });
     var d = c.rows.no[r];
     if (d && (d.cut || d.drum)) cutVoice(p.v.no, t);
@@ -659,8 +685,8 @@
       var dr = DRUMS[d.drum], im = inst(s, dr.i), dur2 = 0;
       for (var j2 = 0; j2 < d.len; j2++) dur2 += rowDur(p, c.wrap(r + j2));
       var nn = Math.max(1, Math.min(Math.round(dur2 / FR), naturalFrames(im)));
-      if (!chMute.no) p.v.no = voice(g, out, 'noise', t, noteFrames('noise', { n: dr.n, v: 15 }, im, nn, [], 0, null).frames, AMP.noise);
-      if (dr.tri && !chMute.tr) voice(g, out, 'tri', t, noteFrames('tri', { n: 57 }, inst(null, 'tk'), 5, [], 0, null).frames, AMP.tri);
+      if (!chMute.no) p.v.no = voice(g, out, 'noise', t, noteFrames('noise', { n: dr.n, v: 15 }, im, nn, [], 0, null).frames, AMP.noise * p.tnd);
+      if (dr.tri && !chMute.tr) voice(g, out, 'tri', t, noteFrames('tri', { n: 57 }, inst(null, 'tk'), 5, [], 0, null).frames, AMP.tri * p.tnd);
       if (dr.dmc && !chMute.dmc) { cutVoice(p.v.dmc, t); p.v.dmc = playDmc(g, out, t, AMP.dmc * 0.8); }
     }
   }
@@ -669,7 +695,7 @@
     var out = ctx.createGain();
     out.connect(g.bgmBus);
     if (fadeIn) { out.gain.setValueAtTime(0.0001, t0); out.gain.linearRampToValueAtTime(1, t0 + fadeIn); } else out.gain.value = 1;
-    return { name: name, song: s, c: c, row: 0, next: t0, mult: tempoTarget, out: out, v: {}, prev: {}, stopAt: Infinity, loops: 0 };
+    return { name: name, song: s, c: c, tnd: tndScale(s.dmcLevel), row: 0, next: t0, mult: tempoTarget, out: out, v: {}, prev: {}, stopAt: Infinity, loops: 0 };
   }
   function schedule(g, p, until) {
     while (p.next < until && p.next < p.stopAt) {

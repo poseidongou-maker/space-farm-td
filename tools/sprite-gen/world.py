@@ -71,6 +71,14 @@ def plant(f, sway, ripe=False, sx=1.0, sy=1.0, lean=0, pivot=14):
     c = mound(Cv()).over(p)
     return c.outline()
 
+# 完熟(ripe)は色を濃く・熟した色味に(育った grown とはっきり見分けがつくように)
+RIPE = {
+    'turnip': {'v': 'a', 'P': 'A', 'w': 'W'},                 # 赤紫の濃い肩、あたたかいクリーム色の実
+    'corn':   {'y': 'F', 'O': 'I', 'h': 'H', 'e': 'j'},       # 金色〜だいだいの粒、茶色くなったひげ
+    'tomato': {'r': 'E', 'R': 'J', 'w': '1'},               # 深い赤(つやも赤みがかる)
+    'melon':  {'t': 'Y', 'T': 'Z', 'c': 'i'},                 # 黄緑に色づいて、あたたかい網目
+}
+
 ORBIT = [(3, 3), (8, 1), (13, 3), (14, 8), (12, 12), (4, 12), (2, 8), (3, 5)]
 
 def crop_sprite(kind):
@@ -111,7 +119,7 @@ def crop_sprite(kind):
     sq = [(.9, 1.15), (1.12, .9), (1, 1), (1, 1), (1, 1), (1, 1), (1, 1), (1, 1)]
     sw = [0, 0, 0, 1, 1, 0, -1, -1]
     for i in range(8):
-        c = plant(f, sw[i], True, *sq[i])
+        c = plant(f, sw[i], True, *sq[i]).recolor(RIPE[kind])
         x, y = ORBIT[i]
         sparkle(c, x, y, big=(i % 2 == 0))
         px, py = ORBIT[(i + 4) % 8]; c.px(px, py, 'h')

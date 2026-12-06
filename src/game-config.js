@@ -28,6 +28,8 @@ SF.CFG = {
     houseHp: 20,              // 母屋HP
     seeds: { turnip: 10, corn: 6, tomato: 0, melon: 0 },
     unlockedTraps: ['sprinkler', 'scarecrow'], // トラクター砲は報酬で解放
+    // 最初から建っている施設 [種類, x, y](母屋の近く、道の上ではない所)。1日目の朝から発電・浄水する
+    buildings: [['solar', 26, 5], ['filter', 24, 6]],
   },
 
   // ---- AP と電力 ----
@@ -36,7 +38,7 @@ SF.CFG = {
   robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
   housePowerCap: 10,          // 母屋だけで貯められる電力
   wireRange: 4,               // 電源・電柱から電線が届くマス数
-  trapPowerPeriod: 60,        // 夜の電力: この秒数ごとにワナの「夜の電力」を1回分消費(夜はだいたい60秒 → 1晩でほぼ表の値)
+  trapPowerPeriod: 60,        // 夜の電力: この秒数でワナの「夜の電力」を1回分消費。1晩で使うのは1回分まで(長い夜でも表の値まで)
   waterCap: 99,               // 浄水の上限
 
   // ---- 土 ----
@@ -134,10 +136,12 @@ SF.CFG = {
     bug:    { name: 'スペースバッタ', hp: 20,  armor: 0, speed: 1.0, target: 'crop',  reward: 3,   dmg: 1 },
     beetle: { name: '甲殻ビートル',   hp: 80,  armor: 3, speed: 0.5, target: 'house', reward: 10,  dmg: 3 },
     crow:   { name: 'メテオカラス',   hp: 15,  armor: 0, speed: 1.5, target: 'crop',  reward: 4,   dmg: 1, fly: true },
-    queen:  { name: '女王イナゴ',     hp: 300, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true },
+    queen:  { name: '女王イナゴ',     hp: 420, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true },
   },
   armorMinRatio: 0.5,         // 装甲があっても最低この割合のダメージは通る(仮)
-  hpPerDay: 0.12,             // 敵HP倍率 = 1 + 0.12×(日−1)
+  hpPerDay: 0.12,             // 敵HP倍率 = (1 + 0.12×(日−1)) × (1 + hpLate×n + hpLate2×n²)
+  hpLate: 0.25,               //   n = 1シーズン目のボスの日(7日目)から何日たったか。1シーズン目は n=0 でやさしく、
+  hpLate2: 0.015,             //   2シーズン目から だんだん手ごわく(後ろのかっこ: 14日目 ×3.5、21日目 ×7.4。全体では ×8.9 / ×25)
   bossEvery: 7,               // 7日ごとにボス
   spawnInterval: 1.4,         // 出現間隔(秒)
   eatTime: 1.5,               // 作物を食べるのにかかる秒数

@@ -134,7 +134,7 @@
   // ---------- そのマスでできること ----------
   function E(o) { return Object.assign({ id: '', label: '', icon: 'info', key: '', cost: null, err: null, run: null, sub: null, note: '' }, o); }
   function actE(tool, x, y, arg, label, icon, key, extra) {
-    return E(Object.assign({ id: tool, label, icon, key, cost: G.cost(tool, x, y, arg), err: G.check(tool, x, y, arg), run: () => G.act(tool, x, y, arg) }, extra || {}));
+    return E(Object.assign({ id: tool, label, icon, key, cost: G.cost(tool, x, y, arg), err: G.check(tool, x, y, arg), run: () => { const done = G.act(tool, x, y, arg); if (done && ui().hold) ui().hold(tool, arg); return done; } }, extra || {}));
   }
   const soilMatch = (soil, crop) => soil >= C.crops[crop].soil;
   function cropInfo(c) {
@@ -446,8 +446,11 @@
       h += d.rows.slice(0, 5).map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('');
       if (tool && G.phase === 'day') {
         const err = G.check(tool, hover.x, hover.y, arg), cost = G.cost(tool, hover.x, hover.y, arg);
-        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
-      } else if (d.entries.length) h += `<div class="tfoot">右クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
+        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'plant' || tool === 'build' ? '左クリックで実行(連続で置けます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
+      } else if (d.entries.length) {
+        if (G.phase === 'day' && !G.check('harvest', hover.x, hover.y)) h += `<div class="tact good">ダブルクリックで収穫</div>`; // 育った作物
+        h += `<div class="tfoot">右クリックで ${d.entries.filter((e) => !e.err).map((e) => e.label.replace(/<[^>]+>/g, '')).slice(0, 3).join('・') || 'メニュー'}</div>`;
+      }
       tip.innerHTML = h;
       const wasHidden = tip.className === 'hidden';
       tip.className = wasHidden ? 'in' : '';

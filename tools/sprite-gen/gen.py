@@ -1,7 +1,7 @@
 import sys, json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
-from lib import *; from chars import *; from world import *; from objs import *
+from lib import *; from chars import *; from world import *; from objs import *; from autotile import autotile_sets
 
 OUT = os.path.join(ROOT, 'data', 'sprites.js')
 sprites = {}
@@ -35,7 +35,10 @@ for k, lab in (('solar', 'ソーラー発電所'), ('battery', '蓄電池'), ('f
     add(k, lab, (16, 16), facility_sprite(k))
 add('house', '母屋', (32, 32), facility_sprite('house'))
 _tiles = {k: (1, True, [tile(k)]) for k in ('waste', 'plain', 'rich', 'best', 'path')}
-_tiles['water'] = (4, True, [tile('water', i) for i in range(8)])
+# 池と、つながる地面(オートタイル。tools/sprite-gen/autotile.py。<名前>_auto のフレーム = ケース 0〜4、水は 位相*5+ケース)
+_auto, _water = autotile_sets(tile)
+_tiles['water'] = (4, True, _water)
+_tiles.update(_auto)
 add('tile', '地面', (16, 16), _tiles)
 add('fx', 'エフェクト', (16, 16), fx_sprite())
 add('fx_big', '大エフェクト', (32, 32), fx_big_sprite())

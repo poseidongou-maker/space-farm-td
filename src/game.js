@@ -75,8 +75,22 @@
     G.rocket = { fsm: new SF.Fsm('rocket', 'rocket'), daysLeft: 0, cargo: [], market: null };
     G.guide = { fsm: new SF.Fsm('guide', 'guide'), x: C.guide.x, y: C.guide.y, text: '', textT: 0, sticky: false, queue: [], seq: 0 };
     G.addRobot('robot');
+    // 最初から建っている施設(母屋の近くのソーラー・ろ過装置)。1日目の朝から発電・浄水する
+    for (const [type, x, y] of s.buildings || []) G.placeBuilding(type, x, y);
     G.startDay(true);
     G.emit('newRun');
+  };
+
+  // 建物をただで置く(最初からある施設用。ロボは使わず、落ちてくる演出もしない)
+  G.placeBuilding = function (type, x, y) {
+    const t = G.tile(x, y), d = C.buildings[type];
+    if (!t || !d || t.type !== 'soil' || t.b || t.c) return null;
+    const b = { type, x, y, cd: 0, connected: false, shut: false, lv: 1, kills: 0, invested: d.cost, priority: C.defaultPriority, dmgDone: 0, preset: true };
+    if (d.kind === 'trap') b.fsm = new SF.Fsm('trap', type);
+    else if (d.kind === 'facility') { b.fsm = new SF.Fsm('facility', type); if (type !== 'filter') b.fsm.send('start'); }
+    t.b = b;
+    G.updateWires();
+    return b;
   };
 
   G.addRobot = function (variant) {
@@ -308,7 +322,7 @@
       if (G.isBossDay()) lines.push('今夜は…女王イナゴが来る気がするメモ。ワナを増やすメモ!');
       const greet = ['おはようメモ!', '朝だメモ。今日も土がきれいメモ。', 'おはようメモ。宇宙の朝日はまぶしいメモ。'][rnd(3)];
       G.say(greet + ' ' + (lines.join(' ') || '今日も畑をがんばるメモ。'));
-      if (G.day === 2) G.guide.queue.push('ヒント: マスを【右クリック】すると、そこでできることが全部出るメモ。ワナの強化もそこからメモ!', '育った作物は【収穫】→【ロケット出荷】でお金になるメモ。燃料3を使うメモ。');
+      if (G.day === 2) G.guide.queue.push('ヒント: マスを【右クリック】すると、そこでできることが全部出るメモ。ワナの強化もそこからメモ!', '育った作物は【ダブルクリック】で収穫 →【ロケット出荷】でお金になるメモ。燃料3を使うメモ。');
       if (dry) G.explain('water', '作物はろ過装置か【パイプ】から' + R.waterReach + 'マス以内じゃないと水がもらえず、育たないメモ。パイプは' + C.buildings.pipe.cost + 'Cでつなげて延ばせるメモ。');
       if (C.wave(G.day).includes('crow')) G.explain('crow', '今夜からメテオカラスが来るメモ。カラスは【ワナに守られていない作物】をねらって一直線に飛ぶメモ。ジョウロ砲は空に強い(対空×1.5)けど、トラクター砲の砲弾は空だと当たりにくい(対空×0.5)メモ!');
     }
@@ -330,7 +344,7 @@
     if (SF.tut && SF.tut.active) return SF.tut.check();
     if (G.day === 1 && G.phase === 'day' && !G.told.day1) {
       G.told.day1 = true;
-      G.say('1日目だメモ!電気→水→畑→ワナの順に作ると安心メモ。わからなくなったら右上の【?】(H キー)で説明を見るメモ。');
+      G.say('1日目だメモ!母屋のそばにソーラーと水ろ過装置はもう建ってるメモ。畑にタネをまいて、道のそばにワナを置くメモ。わからなくなったら右上の【?】(H キー)メモ。');
     }
   };
 
@@ -578,7 +592,7 @@
   G.nightDemand = () => G.traps().filter((b) => b.connected && !b.shut).reduce((a, b) => a + C.buildings[b.type].nightPower, 0);
   G.startNight = function () {
     if (G.phase !== 'day') return;
-    G.phase = 'night'; G.nightT = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0; G.rewardMult = 1;
+    G.phase = 'night'; G.nightT = 0; G.nightUsed = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0; G.rewardMult = 1;
     for (const b of G.buildings()) b.pending = false;
     G.setSpeed(C.nightSpeeds.includes(G.speed) ? G.speed : 1);
     G.spawnQueue = C.wave(G.day);
@@ -614,8 +628,15 @@
     G.explain('smell', 'バッタは作物のにおいをかぎつけて、道から寄り道するメモ。においの届く距離は日ごとにのびて、今夜は' + G.smellRadius() + 'マス(赤い範囲)。高い作物ほどねらわれるメモ!');
   };
 
+  // 敵の HP 倍率: 1 + hpPerDay×(日−1)。1シーズン目(ボスの日まで)はこれだけ。
+  // そのあとは ×(1 + hpLate×n + hpLate2×n²)(n = ボスの日から何日目か)で、2シーズン目から だんだん手ごわく
+  G.enemyHpMult = (day) => {
+    day = day || G.day;
+    const n = Math.max(0, day - C.bossEvery);
+    return (1 + C.hpPerDay * (day - 1)) * (1 + (C.hpLate || 0) * n + (C.hpLate2 || 0) * n * n);
+  };
   function spawn(kind) {
-    const d = C.enemies[kind], mult = 1 + C.hpPerDay * (G.day - 1);
+    const d = C.enemies[kind], mult = G.enemyHpMult();
     const hp = Math.round(d.hp * mult);
     const [sx, sy] = G.waypoints[0];
     const e = { kind, d, fsm: new SF.Fsm('enemy', kind), x: sx, y: sy + (G.rand() - 0.5) * 0.3, hp, maxHp: hp, wp: 1, mode: d.fly ? 'fly' : 'path', target: null, eatT: 0, eats: 0, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 };
@@ -822,7 +843,11 @@
   function drainPower(dt) {
     const demand = G.nightDemand();
     if (!demand) return;
-    G.power -= (demand / C.trapPowerPeriod) * dt;
+    // 1晩で使うのは「夜の電力」の合計まで(長い夜でも表の値より多くは使わない。HUD の「ワナ -N/夜」のとおり)
+    const left = demand - (G.nightUsed || 0);
+    if (left <= 0) return;
+    const use = Math.min(left, (demand / C.trapPowerPeriod) * dt);
+    G.power -= use; G.nightUsed = (G.nightUsed || 0) + use;
     if (G.power <= 0) {
       G.power = 0;
       const [hx, hy] = houseC();

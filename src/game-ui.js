@@ -87,6 +87,131 @@
   // スプライトがあれば描いて true
   function spr(ref, x, y, flip) { if (!SF.getAnim(ref)) return false; SF.drawSprite(ctx, ref, clock, x, y, 1, flip); return true; }
 
+  // ---------- 地面(オートタイル) ----------
+  // RPGツクールの A2 タイルのように、マスを 8x8 の 4 つに分け、それぞれの角の「横・縦・ななめ」のとなりが
+  // 同じ地形かどうかで 5 つのケース(0 中身 / 1 外の角 / 2 左右のふち / 3 上下のふち / 4 内の角)を選び、
+  // tile.<地形>_auto のそのケースのフレームから同じ位置の 1/4 を写す(絵は tools/sprite-gen/autotile.py)。
+  // 道・畑(土のランクがちがってもひとつの畑)・草・池がとなりとつながる。
+  // 動かない地面はオフスクリーンに描きためて、マスの種類・土が変わった時だけ描き直す(池は波が動くので毎フレーム)。
+  const ground = { cv: null, key: '' };
+  const inB = (x, y) => x >= 0 && y >= 0 && x < C.COLS && y < C.ROWS;
+  const isField = (x, y) => { const t = G.tile(x, y); return !!t && t.type === 'soil' && t.soil > 0; };
+  const isRoad = (x, y) => { const t = G.tile(x, y); return !!t && (t.type === 'path' || t.type === 'house'); };
+  const isWater = (x, y) => { const t = G.tile(x, y); return !!t && t.type === 'water'; };
+  // 草: 荒れ地のうち、決まった模様(ゆるい波の重ね合わせ)で選んだかたまりと、池のまわり。耕すと消える
+  const grassSpot = (x, y) => Math.sin(x * 0.83 + 1.7) * Math.cos(y * 0.97 - 0.6) + 0.55 * Math.sin((x - y) * 0.41 + 2.2) + 0.35 * Math.cos(x * 0.29 + y * 0.53);
+  function isGrass(x, y) {
+    const t = G.tile(x, y); if (!t) return false;
+    if (t.type === 'water') return true;
+    if (t.type !== 'soil' || t.soil > 0) return false;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (isWater(x + i, y + j)) return true;
+    if (!(grassSpot(x, y) > 0.95)) return false;
+    // ひとつだけぽつんと離れたマスは草にしない(かたまりだけ)
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => { const u = G.tile(x + i, y + j); return u && u.type === 'soil' && u.soil === 0 && grassSpot(x + i, y + j) > 0.95; });
+  }
+  // 1マスを 4 つの 1/4 で描く。same(x, y) = つながる相手か。base = フレームの先頭(水の波の位相 * 5)
+  function autoCell(g, ref, base, tx, ty, same) {
+    const X = tx * T, Y = C.TOP + ty * T, h = T / 2;
+    for (let q = 0; q < 4; q++) {
+      const sx = q & 1 ? 1 : -1, sy = q & 2 ? 1 : -1;
+      const H = same(tx + sx, ty) || !inB(tx + sx, ty), V = same(tx, ty + sy) || !inB(tx, ty + sy), D = same(tx + sx, ty + sy) || !inB(tx + sx, ty + sy);
+      const k = !H && !V ? 1 : !H ? 2 : !V ? 3 : !D ? 4 : 0;
+      const fc = SF.frameCanvas(ref, base + k); if (!fc) continue;
+      const qx = sx > 0 ? h : 0, qy = sy > 0 ? h : 0;
+      g.drawImage(fc, qx, qy, h, h, X + qx, Y + qy, h, h);
+    }
+  }
+  function groundKey() {
+    let k = '';
+    for (const row of G.tiles) for (const t of row) k += t.type === 'soil' ? t.soil : t.type[0];
+    return k;
+  }
+  function buildGround() {
+    if (!ground.cv) { ground.cv = document.createElement('canvas'); ground.cv.width = C.W; ground.cv.height = C.H; }
+    const g = ground.cv.getContext('2d'); g.imageSmoothingEnabled = false; g.clearRect(0, 0, C.W, C.H);
+    const auto = SF.getAnim('tile.path_auto');
+    for (const row of G.tiles) for (const t of row) {
+      if (auto) { const fc = SF.frameCanvas('tile.waste', 0); if (fc) g.drawImage(fc, t.x * T, C.TOP + t.y * T); continue; }
+      const name = t.type === 'path' ? 'path' : t.type === 'water' ? 'water' : t.type === 'house' ? 'plain' : C.soilTiles[t.soil];
+      drawTileTo(g, name, t.x, t.y);
+    }
+    if (!auto) return;
+    for (const row of G.tiles) for (const t of row) if (isGrass(t.x, t.y)) autoCell(g, 'tile.grass_auto', 0, t.x, t.y, isGrass);
+    for (const row of G.tiles) for (const t of row) if (isField(t.x, t.y)) autoCell(g, 'tile.' + C.soilTiles[t.soil] + '_auto', 0, t.x, t.y, isField);
+    for (const row of G.tiles) for (const t of row) if (isRoad(t.x, t.y)) autoCell(g, 'tile.path_auto', 0, t.x, t.y, isRoad);
+  }
+  function drawTileTo(g, name, tx, ty) {
+    // 古い 1 マス描き(オートタイルの絵が無い時の代わり)
+    const ref = 'tile.' + name;
+    if (SF.getAnim(ref)) { SF.drawSprite(g, ref, 0, tx * T + 8, C.TOP + ty * T + 16); return; }
+    g.fillStyle = TILE_FB[name]; g.fillRect(tx * T, C.TOP + ty * T, T, T);
+  }
+  function drawGround() {
+    const key = groundKey();
+    if (key !== ground.key || !ground.cv) { ground.key = key; buildGround(); }
+    ctx.drawImage(ground.cv, 0, 0);
+    // 池(波が動く)
+    const wa = SF.getAnim('tile.water_auto');
+    for (const row of G.tiles) for (const t of row) if (t.type === 'water') {
+      if (wa) autoCell(ctx, 'tile.water_auto', SF.frameAt('tile.water', clock) * 5, t.x, t.y, isWater);
+      else drawTile('water', t.x, t.y);
+    }
+  }
+
+  // ---------- 影(光は左上から → 影は右下へ) ----------
+  // スプライトの形(シルエット)を足元から右下へ倒して描く。夕方は長く、夜はうすく青っぽく。
+  const silCache = new WeakMap();
+  function silhouette(fc) {
+    let s = silCache.get(fc);
+    if (!s) {
+      s = document.createElement('canvas'); s.width = fc.width; s.height = fc.height;
+      const g = s.getContext('2d'); g.drawImage(fc, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#0c0618'; g.fillRect(0, 0, s.width, s.height);
+      silCache.set(fc, s);
+    }
+    return s;
+  }
+  const shade = { a: 0.5, kx: 0.55, ky: 0.45 };
+  function shadeSetup() {
+    const cl = (v) => Math.max(0, Math.min(1, +v || 0));
+    const n = cl(FX.night && FX.night()), du = cl(FX.dusk && FX.dusk());
+    shade.a = 0.5 - 0.2 * n;                   // 夜はうすく
+    shade.kx = 0.55 + 0.45 * du * (1 - n);    // 夕方は日が傾いて長い
+    shade.ky = 0.45 + 0.12 * du * (1 - n);
+  }
+  // ref のアニメ(時刻 t)の影。lift = 浮いている高さ(px、影が離れる)
+  function castShadow(ref, t, x, y, flip, sc) {
+    const a = ref && SF.getAnim(ref); if (!a) return false;
+    const fc = SF.frameCanvas(ref, SF.frameAt(ref, t)); if (!fc) return false;
+    const [ox, oy] = a.sprite.origin || [a.sprite.size[0] / 2, a.sprite.size[1]];
+    const sx = sc ? sc.sx : 1, sy = sc ? sc.sy : 1;
+    ctx.save(); ctx.globalAlpha = shade.a;
+    ctx.translate(Math.round(x), Math.round(y));
+    // (u, v) → (u - v*kx, -v*ky): 高い所ほど右下へ。v<0 が上
+    ctx.transform(flip ? -sx : sx, 0, -shade.kx * sy, -shade.ky * sy, 0, 0);
+    ctx.drawImage(silhouette(fc), -ox, -oy);
+    ctx.restore();
+    return true;
+  }
+  // 足元の小さな丸い影(接地感)。dx, dy = 浮いている時のずれ
+  const blobCache = {};
+  function blob(x, y, w, alpha) {
+    w = Math.max(3, Math.round(w)); const h = Math.max(2, Math.round(w * 0.4));
+    const key = w + 'x' + h;
+    let b = blobCache[key];
+    if (!b) {
+      b = blobCache[key] = document.createElement('canvas'); b.width = w; b.height = h;
+      const g = b.getContext('2d');
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const u = (i + 0.5 - w / 2) / (w / 2), v = (j + 0.5 - h / 2) / (h / 2), r = u * u + v * v;
+        if (r > 1) continue;
+        g.fillStyle = r < 0.45 ? '#0c0618ff' : '#0c061880'; g.fillRect(i, j, 1, 1);
+      }
+    }
+    ctx.globalAlpha = (alpha == null ? 1 : alpha) * shade.a * 1.6;
+    ctx.drawImage(b, Math.round(x - w / 2), Math.round(y - h / 2));
+    ctx.globalAlpha = 1;
+  }
+
   // ---------- 範囲の表示(マスの塗り + 境界線) ----------
   function region(inside, fill, edge, dash) {
     ctx.fillStyle = fill;
@@ -184,11 +309,8 @@
     ctx.fillStyle = '#120a22'; ctx.fillRect(0, 0, C.W, C.H);
     ctx.save(); ctx.translate(off.x, off.y);
     FX.drawSky(ctx, clock);
-    // 地面
-    for (const row of G.tiles) for (const t of row) {
-      const name = t.type === 'path' ? 'path' : t.type === 'water' ? 'water' : t.type === 'house' ? 'plain' : C.soilTiles[t.soil];
-      drawTile(name, t.x, t.y);
-    }
+    // 地面(オートタイル。描きためたものを写す)
+    drawGround();
     // 道の入口
     ctx.fillStyle = `rgba(255,96,96,${0.5 + 0.3 * Math.sin(clock * 5)})`; ctx.fillRect(0, C.TOP + C.path[0][1] * T + 5, 3, 6);
     // 水道管(地面の上)
@@ -211,17 +333,22 @@
     else if (hover && G.phase !== 'title') cursor(hover.x, hover.y, '#ffffffc0');
     const mc = MN.current(); if (mc) cursor(mc.x, mc.y, '#ffd27a');
     // エンティティ(y順)
+    // エンティティ: 先に影をまとめて地面に描き、そのあと足元の y の順に描く。
+    // ロボ(本体・クローン)とメモリはいつも最前面(建物・作物・ワナ・敵のうしろに隠れない)。
+    shadeSetup();
+    drawShadows();
     const items = [];
-    for (const b of G.buildings()) items.push([b.y + 0.9, () => drawBuilding(b)]);
-    for (const c of G.crops()) items.push([c.y + 0.5, () => drawCrop(c)]);
-    items.push([C.house.y + 1.9, () => { drawFsm(G.houseFsm, px(C.house.x + 1), py(C.house.y + 1.5)); if (G.houseHitT > 0) { ctx.fillStyle = '#ff000060'; ctx.fillRect(C.house.x * T, C.TOP + C.house.y * T, 2 * T, 2 * T); } }]);
-    items.push([C.cloner.y + 0.9, () => drawFsm(G.clonerFsm, px(C.cloner.x + 0.5), py(C.cloner.y + 0.5))]);
-    items.push([C.rocketPad.y + 1.9, drawRocket]);
-    for (const r of G.robots) items.push([r.y, () => { shadow(px(r.x), py(r.y), 5); drawFsm(r.fsm, px(r.x), py(r.y), r.flip); }]);
-    for (const e of G.enemies) items.push([e.y + (e.d.fly ? 5 : 0), () => drawEnemy(e)]);
-    items.push([99, drawGuide]);
+    for (const b of G.buildings()) items.push([py(b.y + 0.5), () => drawBuilding(b)]);
+    for (const c of G.crops()) items.push([py(c.y + 0.5) - 0.5, () => drawCrop(c)]);
+    items.push([py(C.house.y + 1.5), () => { drawFsm(G.houseFsm, px(C.house.x + 1), py(C.house.y + 1.5)); if (G.houseHitT > 0) { ctx.fillStyle = '#ff000060'; ctx.fillRect(C.house.x * T, C.TOP + C.house.y * T, 2 * T, 2 * T); } }]);
+    items.push([py(C.cloner.y + 0.5), () => drawFsm(G.clonerFsm, px(C.cloner.x + 0.5), py(C.cloner.y + 0.5))]);
+    items.push([py(C.rocketPad.y + 1.5), drawRocket]);
+    for (const e of G.enemies) items.push([py(e.y + e.kby) + 0.25, () => drawEnemy(e)]);
     items.sort((a, b) => a[0] - b[0]);
     for (const [, fn] of items) fn();
+    const bots = G.robots.slice().sort((a, b) => a.y - b.y);
+    for (const r of bots) drawFsm(r.fsm, px(r.x), py(r.y), r.flip);
+    drawGuide();
     FX.drawProjs(ctx);
     // エフェクト(スプライト)
     for (const f of G.fx) {
@@ -237,7 +364,39 @@
     vctx.imageSmoothingEnabled = false;
     vctx.drawImage(low, 0, 0, cv.width, cv.height);
   }
-  function shadow(x, y, w) { ctx.fillStyle = '#00000040'; ctx.fillRect(Math.round(x - w / 2), Math.round(y) - 1, w, 2); ctx.fillRect(Math.round(x - w / 2) + 1, Math.round(y), w - 2, 1); }
+  // 影のパス(地面の上、エンティティの前)
+  function buildingRef(b) {
+    if (b.type === 'pole') return SF.getAnim(b.connected ? 'pole.on' : 'pole.off') ? (b.connected ? 'pole.on' : 'pole.off') : 'pole.on';
+    if (b.type === 'pipe') return SF.getAnim(b.connected ? 'pipe.on' : 'pipe.off') ? (b.connected ? 'pipe.on' : 'pipe.off') : 'pipe.on';
+    return b.fsm && b.fsm.anim;
+  }
+  function drawShadows() {
+    for (const b of G.buildings()) {
+      if (b.pending) continue;
+      const x = px(b.x + 0.5), y = py(b.y + 0.5), dp = FX.dropPose(b);
+      if (dp) { blob(x + 1, y, Math.max(4, 12 + dp.dy / 4), Math.max(0.3, 1 + dp.dy / 60)); continue; }
+      const ref = buildingRef(b);
+      if (!castShadow(ref, b.type === 'pole' || b.type === 'pipe' ? clock : b.fsm.t, x, y, b.aimX != null && b.aimX < 0 && b.type === 'tractor')) blob(x + 1, y, 11);
+    }
+    for (const c of G.crops()) castShadow(c.fsm.anim, c.fsm.t, px(c.x + 0.5), py(c.y + 0.5), false);
+    if (!castShadow(G.houseFsm.anim, G.houseFsm.t, px(C.house.x + 1), py(C.house.y + 1.5), false)) blob(px(C.house.x + 1) + 2, py(C.house.y + 1.5), 26);
+    if (!castShadow(G.clonerFsm.anim, G.clonerFsm.t, px(C.cloner.x + 0.5), py(C.cloner.y + 0.5), false)) blob(px(C.cloner.x + 0.5) + 1, py(C.cloner.y + 0.5), 11);
+    const ro = FX.rocketOffset(), rx = px(C.rocketPad.x + 0.5), ry = py(C.rocketPad.y + 1.5);
+    if (!FX.rocket) { if (!ro.hide && !castShadow(G.rocket.fsm.anim, G.rocket.fsm.t, rx, ry, false)) blob(rx + 2, ry, 9); }
+    else if (!ro.hide) blob(rx + 1, ry, 9, Math.max(0, 1 + (ro.dy || 0) / 90)); // 飛んでいく間は地面の影がうすれていく
+    for (const e of G.enemies) {
+      const x = px(e.x + e.kbx), y = py(e.y + e.kby);
+      if (e.d.fly && e.fsm.state !== 'eat') {   // 飛んでいる: 高さのぶん右下に離れた丸い影(降りて食べている間は形の影)
+        const bob = Math.sin(clock * 8 + e.x) * 1.5;
+        if (e.hp > 0) blob(x + 5 + bob * 0.4, y + 5, (e.kind === 'queen' ? 16 : 8) - bob, 0.8);
+        continue;
+      }
+      if (!castShadow(e.fsm.anim, e.fsm.t, x, y, e.flip) && e.hp > 0) blob(x + 1, y, e.kind === 'queen' ? 14 : 7);
+    }
+    for (const r of G.robots) { const x = px(r.x), y = py(r.y); blob(x, y, 8, 0.7); castShadow(r.fsm.anim, r.fsm.t, x, y, r.flip); }
+    const gd = G.guide, gb = Math.sin(clock * 2);   // メモリは浮いているので、離れた丸い影
+    blob(px(gd.x) + 4, py(gd.y) + 4, 7 - gb, 0.75);
+  }
   // 建物: 置いた直後(ロボが着く前)は設計図の影、着いたら上から落ちてきて弾む
   function drawBuilding(b) {
     const x = px(b.x + 0.5), y = py(b.y + 0.5);
@@ -250,7 +409,6 @@
     }
     const dp = FX.dropPose(b);
     if (dp) {
-      shadow(x, y, Math.max(3, Math.round(10 + dp.dy / 5)));
       ctx.save(); ctx.translate(x, y + Math.round(dp.dy)); ctx.scale(dp.sx, dp.sy); ctx.translate(-x, -y);
       drawBuildingBody(b, x, y);
       ctx.restore();
@@ -289,7 +447,6 @@
     const big = e.kind === 'queen';
     const fly = e.d.fly ? Math.round(Math.sin(clock * 8 + e.x) * 1.5) : 0;
     const x = px(e.x + e.kbx), y = py(e.y + e.kby) + fly;
-    if (e.hp > 0) shadow(px(e.x), py(e.y) + (e.d.fly ? 4 : 0), big ? 14 : 7);
     drawFsm(e.fsm, x, y, e.flip);
     if (e.flashT > 0 && e.fsm.anim && SF.getAnim(e.fsm.anim)) FX.drawFlash(ctx, e.fsm.anim, e.fsm.t, x, y, e.flip, Math.min(1, e.flashT / 0.08));
     if (e.slowT > 0 && e.hp > 0) { ctx.fillStyle = '#ffd070'; const a = clock * 6; ctx.fillRect(Math.round(x + Math.cos(a) * 5), Math.round(y - 4 + Math.sin(a) * 2), 1, 1); ctx.fillRect(Math.round(x - Math.cos(a) * 5), Math.round(y - 4 - Math.sin(a) * 2), 1, 1); }
@@ -317,7 +474,6 @@
   // メモリ(ふわふわ浮く + しゃべっている時は吹き出し)
   function drawGuide() {
     const gd = G.guide, x = px(gd.x), y = py(gd.y) + Math.round(Math.sin(clock * 2) * 2);
-    shadow(x, py(gd.y) + 3, 6 - Math.round(Math.sin(clock * 2)));
     drawFsm(gd.fsm, x, y);
     if (gd.text) {
       const bx = x + 4, by = y - 24;
@@ -528,6 +684,12 @@
     const tb = $('tools'); tb.innerHTML = '';
     for (const [id, name, k, ic] of TOOLS) btn(tb, `${I(ic)}${name}<kbd>${k}</kbd>`, () => setTool(tool === id ? null : id), !day, tool === id).dataset.tool = id;
     tb.append(Object.assign(document.createElement('span'), { className: 'gap' }));
+    // 連続で置ける案内(下の段は建物のボタンでいっぱいなので、盤面の下に小さな札で出す)
+    let ch = $('chainTip');
+    if (!ch) { ch = Object.assign(document.createElement('div'), { id: 'chainTip' }); $('stage').append(ch); }
+    const chain = day && (tool === 'plant' || tool === 'build');
+    if (chain) { const nm = tool === 'plant' ? (C.crops[toolArg] || {}).name : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除`; }
+    ch.className = chain ? 'chain show' : 'chain';
     for (const [id, name, ic] of CMDS) {
       if (id === 'guard') { btn(tb, `${I(ic)}見張り ${G.guardOn ? 'ON' : 'OFF'}`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn).title = '夜にロボが母屋の近くで敵をパンチする'; continue; }
       const b = btn(tb, `${I(ic)}${name}${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
@@ -548,7 +710,7 @@
         b.dataset.b = k; b.classList.add('bb'); // 値段は右上の札(1行に収める)
         b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
       }
-    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool ? '' : '道具を選んで左クリック、またはマスを右クリックでできること一覧。Esc で解除。M で音のオン/オフ。' }));
+    } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool === 'harvest' ? '育った作物を【ダブルクリック】で収穫。Esc で解除。' : tool ? '' : '道具を選んで左クリック、マスを右クリックでできること一覧。育った作物は【ダブルクリック】で収穫。Esc で解除。M で音。' }));
   }
   function btn(parent, html, fn, disabled, on) {
     const b = document.createElement('button'); b.innerHTML = html; b.disabled = !!disabled; if (on) b.classList.add('on');
@@ -558,6 +720,26 @@
     if (t !== tool) sfx(t ? 'ui_select' : 'ui_close', { volume: 0.5 });
     tool = t; toolArg = t === 'plant' ? (Object.keys(C.crops).find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : null;
     lastBar = '';
+  }
+  // 連続で置く: タネまき・建設は置いたあとも同じ道具と種類のまま(続けてクリックで次のマスへ)。
+  // タネ・AP・お金が足りなくなったら道具をしまう。Esc / 右クリックでも解除。
+  function keepPlacing() {
+    if (tool !== 'plant' && tool !== 'build') return;
+    let why = null;
+    if (G.ap < 1) why = 'APがなくなったメモ。';
+    else if (tool === 'plant' && !(G.seeds[toolArg] > 0)) why = (C.crops[toolArg] ? C.crops[toolArg].name : '') + 'のタネがなくなったメモ。';
+    else if (tool === 'build' && C.buildings[toolArg] && G.money < C.buildings[toolArg].cost) why = 'お金が足りなくなったメモ。';
+    if (!why) return;
+    const warn = G.toastKind === 'warn' && G.toastT > 2.9 ? G.toastMsg : ''; // 今の作業で出た注意(電線が届かない など)は残す
+    setTool(null); G.toast(why + '道具をしまったメモ。' + (warn ? ' ' + warn : ''), warn ? 'warn' : 'info');
+  }
+  // メニュー(右クリック)からまいた・建てた時も、そのまま同じものを続けて置けるように道具を持つ
+  function hold(t, arg) {
+    if (G.phase !== 'day' || (t !== 'plant' && t !== 'build')) return;
+    const was = tool === t && toolArg === arg;
+    tool = t; toolArg = arg; lastBar = '';
+    keepPlacing();
+    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? C.crops[arg].name + 'をまいたメモ。' : '') : (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '')) + '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)');
   }
   function cmd(id) {
     if (id === 'night') { setTool(null); MN.close(true); nightHover = false; G.startNight(); }
@@ -594,7 +776,7 @@
     if (G.phase === 'title') {
       modal(`<div class="logo">SPACE FARM</div><h1>スペースファーム</h1><p>荒れた星で野菜を育て、ロケットで売り、夜は害獣から母屋を守る。</p>
         <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button><button class="big howto">あそびかた</button>
-        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
+        <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>ダブルクリック</kbd> 収穫 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>H</kbd> 説明 <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
       onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; if (SF.help) SF.help.onStart(); });
       onClick('.howto', () => { if (SF.help) SF.help.openIntro(); });
     } else if (G.phase === 'reward' && G.rewardT > 0) {
@@ -652,19 +834,43 @@
   $('stage').addEventListener('contextmenu', (e) => e.preventDefault());
   cv.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (G.phase === 'day' && tool) { setTool(null); return; } // 道具を持っている時の右クリックは「解除」(連続で置くのをやめる)
     const t = tileAt(e); if (!t || !playing() || G.modalOpen) return;
     MN.open(t.x, t.y, e.clientX, e.clientY);
   });
+  // 収穫は【ダブルクリック】(道具なし・収穫の道具のとき)。1回のクリックでは収穫しない(うっかり収穫しないように)。
+  // 作物を1回クリックすると、少し待ってから情報メニューを開く(そのあいだに2回目が来たら開かずに収穫)
+  let clickWait = null, lastPlaced = null;
+  const later = (fn) => { clearTimeout(clickWait); clickWait = setTimeout(() => { clickWait = null; fn(); }, 260); };
+  const ripeAt = (tl) => !!(tl && tl.c && (tl.c.fsm.state === 'grown' || tl.c.fsm.state === 'ripe'));
   cv.addEventListener('click', (e) => {
     if (swallow) { swallow = false; return; }
     const t = tileAt(e); if (!t || !playing()) return;
     const tl = G.tile(t.x, t.y);
-    if (G.phase === 'day' && tool) { G.act(tool, t.x, t.y, toolArg); lastBar = ''; return; }
+    if (G.phase === 'day' && tool === 'harvest') {
+      if (e.detail >= 2) return; // 2回目は dblclick で収穫
+      if (ripeAt(tl)) later(() => { if (G.phase === 'day' && tool === 'harvest') G.toast('収穫は【ダブルクリック】メモ!'); });
+      else { G.act('harvest', t.x, t.y); lastBar = ''; } // 収穫できない理由を出す
+      return;
+    }
+    if (G.phase === 'day' && tool) {
+      if (e.detail >= 2 && lastPlaced && lastPlaced.x === t.x && lastPlaced.y === t.y) return; // 同じマスをすばやく2回押しても「もう置いてある」と怒らない
+      const done = G.act(tool, t.x, t.y, toolArg); lastBar = ''; lastPlaced = done ? t : null;
+      if (done) keepPlacing();
+      return;
+    }
     if (tl.b && tl.b.fsm && tl.b.fsm.entityId === 'trap') { if (MN.selected() === tl.b) MN.deselect(); else MN.select(tl.b); return; }
     if (MN.selected()) MN.deselect();
     if (G.phase !== 'day') return;
-    if (tl.c && (tl.c.fsm.state === 'grown' || tl.c.fsm.state === 'ripe')) G.act('harvest', t.x, t.y);
-    else if (G.fixedAt(t.x, t.y) || tl.b || tl.c) MN.open(t.x, t.y, e.clientX, e.clientY);
+    if (tl.c) { if (e.detail < 2) later(() => { if (G.phase === 'day' && !tool && !MN.isOpen() && G.tile(t.x, t.y).c) MN.open(t.x, t.y, e.clientX, e.clientY); }); }
+    else if (G.fixedAt(t.x, t.y) || tl.b) MN.open(t.x, t.y, e.clientX, e.clientY);
+  });
+  cv.addEventListener('dblclick', (e) => {
+    clearTimeout(clickWait); clickWait = null;
+    const t = tileAt(e); if (!t || G.phase !== 'day' || G.modalOpen || (tool && tool !== 'harvest')) return;
+    if (!G.tile(t.x, t.y).c) return;
+    if (MN.isOpen()) MN.close();
+    G.act('harvest', t.x, t.y); lastBar = '';
   });
   $('talk').addEventListener('click', () => { const gd = G.guide; if (typed < (gd.text || '').length) typed = 9999; else if (!gd.sticky) gd.textT = 0; });
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('button')) sfx('ui_click', { volume: 0.5 }); }, true);
@@ -705,7 +911,7 @@
   SF.ui = {
     get tool() { return tool; }, get toolArg() { return toolArg; }, get S() { return S; }, get hover() { return hover; },
     refresh: () => { lastBar = ''; },
-    setTool, cmd, openRocket: rocketModal,
+    setTool, hold, cmd, openRocket: rocketModal,
     setPreview: (p) => { preview = p; },
     pulse: (k) => pulse(k, 0),
     anchor(k) { const c = chips[k], st = $('stage').getBoundingClientRect(); if (!c || !c.getBoundingClientRect) return { x: 60, y: 10 }; const r = (c.querySelector('.ic') || c).getBoundingClientRect(); return { x: r.left - st.left + r.width / 2, y: r.top - st.top + r.height / 2 }; },

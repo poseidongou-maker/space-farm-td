@@ -153,7 +153,7 @@
     const card = (cls, ic, t, lines) => `<div class="ph ${cls}"><div class="pht">${ic}<b>${t}</b></div><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul></div>`;
     return `<div class="phases">` +
       card('morning', '<i class="sunI"></i>', '朝(自動)', ['ロケットが帰ってきたら<b>お金</b>が入る', 'ソーラーが<b>発電</b>、ロボとろ過装置が電力を使う', '作物が<b>浄水1</b>を飲んで1日育つ']) +
-      card('day', I('ap'), '昼(AP制)', ['作業1回で <b>AP 1</b>(遠い場所は+1)', '建てる・耕す・肥料・植える・収穫・出荷', 'マスを<b>右クリック</b>=そこでできること一覧']) +
+      card('day', I('ap'), '昼(AP制)', ['作業1回で <b>AP 1</b>(遠い場所は+1)', '建てる・耕す・肥料・植える・収穫・出荷', '育った作物を<b>ダブルクリック</b>=収穫', 'マスを<b>右クリック</b>=そこでできること一覧']) +
       card('dusk', '<i class="duskI"></i>', '夕方', ['APが0になると日が傾く', '<b>赤い範囲</b>=バッタがにおいで寄ってくる所', '準備ができたら<b>【夜にする】</b>(N)']) +
       card('night', '<i class="moonI"></i>', '夜(リアルタイム)', ['敵が<b>左の入口</b>から道を通ってくる', 'ワナが自動で攻撃。速度 1/4/8/16倍(1〜4キー)', '<b>母屋のHPが0</b>でゲームオーバー']) +
       `</div><div class="phfoot">${I('rocket')}ロケットは燃料3で出発 → 近所市場は<b>1日後</b>・グルメ星は<b>3日後</b>にお金になって帰ってくる。 ${SP('queen.walk', 'mini')}<b>7日ごと</b>に女王イナゴ → 倒すと報酬3択。</div>`;
@@ -173,6 +173,7 @@
       [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
     ])) + sec('土と しるし', [
       [SP('tile.waste'), '荒れ地', '耕すと ふつう土'], [SP('tile.plain'), 'ふつう土', 'タネがまける'], [SP('tile.rich'), '栄養土', '肥料1回'], [SP('tile.best'), '特上土', '肥料2回'],
+      [I('harvest'), '収穫', '育った作物をダブルクリック'],
       [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
     ]);
   }
@@ -221,8 +222,6 @@
   const nearPath = (x, y) => G.pathPts.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) === 1);
   const SPOTS = {
     // 遠い場所(AP+1)は選ばない
-    solar: () => bestTile((x, y) => freeSoil(x, y) && !nearPath(x, y) && G.tile(x, y).soil === 0 && !G.isFar(x, y), (x, y) => G.houseDist(x, y) + (y > C.house.y + 1 ? 2 : 0)),
-    filter: () => bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil === 0 && !G.isFar(x, y), (x, y) => -C.startPlain.filter(([a, b]) => dist(a, b, x, y) <= C.rules.waterReach + 0.01).length * 10 + G.houseDist(x, y)),
     till: () => bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil === 0 && G.watered(x, y) && !G.isFar(x, y), (x, y) => G.houseDist(x, y) + (nearPath(x, y) ? 3 : 0)),
     plant: () => bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil > 0 && G.watered(x, y), (x, y) => G.houseDist(x, y) + (nearPath(x, y) ? 2 : 0)) ||
       bestTile((x, y) => freeSoil(x, y) && G.tile(x, y).soil > 0, (x, y) => G.houseDist(x, y)),
@@ -253,23 +252,25 @@
     };
   }
   const connectedTraps = () => G.traps().filter((b) => b.connected).length;
-  const filterTile = () => { const f = G.buildings().find((b) => b.type === 'filter'); return f ? [f.x, f.y] : null; };
-  let hoverFilterT = 0;
+  const bTile = (type) => () => { const f = G.buildings().find((b) => b.type === type); return f ? [f.x, f.y] : null; };
+  const filterTile = bTile('filter'), solarTile = bTile('solar');
+  let hoverT = 0; // 今のステップの建物にマウスを乗せている時間(秒)
+  const hoverTile = () => { const st = STEPS[TUT.idx]; return st && st.hoverAt ? st.hoverAt() : null; };
   const R = C.rules;
+  // 最初から建っているソーラー発電所・水ろ過装置(game-config.js の start.buildings)を見せてから、耕す・植える・ワナ・夜
   const STEPS = [
-    { id: 'solar', name: '電気をつくる', ap: true, base: () => G.count('solar'), done: (b) => G.count('solar') > b, target: buildTarget('solar'),
-      text: 'ワタシは解説ロボのメモリだメモ!まずは【電気】。【建設】→【ソーラー発電所】を建てるメモ。毎朝 電力+8 になるメモ。' },
-    { id: 'filter', name: '水をきれいにする', ap: true, base: () => G.count('filter'), done: (b) => G.count('filter') > b, target: buildTarget('filter'),
-      text: 'ナイスだメモ!次は【水】。この星の水はにごにごメモ…【水ろ過装置】は電気で浄水を作って、' + R.waterReach + 'マス以内の畑に水やりするメモ。畑の近くに建てるメモ!' },
+    { id: 'solar', name: '電気を見る', hoverAt: solarTile, base: () => 0, done: () => hoverT > 0.7 || !solarTile(),
+      target: () => { const f = solarTile(); return f ? { tile: f, label: 'ソーラーにマウスを乗せる' } : {}; },
+      text: 'ワタシは解説ロボのメモリだメモ!母屋のそばに【ソーラー発電所】がもう建ってるメモ。毎朝 電力+8。マウスを乗せると、電気がどこへ流れるか見えるメモ!', nodim: true, dropTool: true },
+    { id: 'filter', name: '水を見る', hoverAt: filterTile, base: () => 0, done: () => hoverT > 0.7 || !filterTile(),
+      target: () => { const f = filterTile(); return f ? { tile: f, label: 'ろ過装置にマウスを乗せる' } : {}; },
+      text: 'となりは【水ろ過装置】メモ。電気で浄水を作って、' + R.waterReach + 'マス以内(青い範囲)の畑に【自動で】水やりするメモ。マウスを乗せて水の流れを見るメモ!', nodim: true, dropTool: true },
     { id: 'till', name: '耕す', ap: true, base: () => G.tilled, done: (b) => G.tilled > b, target: toolTarget('till', null, '耕す'),
       text: 'つぎは【土】。荒れ地はカチカチで植えられないメモ。【耕す】で ふつう土 にするメモ!(家の近くは最初から耕してあるメモ)' },
     { id: 'plant', name: 'タネをまく', ap: true, base: () => G.planted, done: (b) => G.planted > b, target: toolTarget('plant', 'turnip', 'タネまき'),
-      text: '【タネまき】で【ルナカブ】を植えるメモ。1日で育つ優等生メモ。タネは売ってないから大事に使うメモ!' },
-    { id: 'water', name: '水のとどく先を見る', base: () => 0, done: () => hoverFilterT > 0.7 || !filterTile(),
-      target: () => { const f = filterTile(); const dry = G.crops().some((c) => c.dry); return f ? { tile: f, label: 'ろ過装置にマウスを乗せる', warn: dry ? '赤い!の作物は水が届いてないメモ。パイプ(' + C.buildings.pipe.cost + 'C)で水を延ばせるメモ。' : null } : {}; },
-      text: '水やりは【自動】メモ!ろ過装置に【マウスを乗せる】と、水がどこへ流れるか見えるメモ。青い範囲の作物は毎朝 浄水1 を飲んで育つメモ。', nodim: true, dropTool: true },
+      text: '【タネまき】で【ルナカブ】を青い範囲(水が届く畑)に植えるメモ。1日で育つ優等生メモ。道具はそのままだから、続けてクリックすれば何マスでもまけるメモ(Esc / 右クリックでやめる)。育ったら【ダブルクリック】で収穫メモ!' },
     { id: 'trap', name: 'ワナを置く', ap: true, base: () => connectedTraps(), done: (b) => connectedTraps() > b, target: buildTarget('sprinkler'),
-      text: '夜は虫が来るメモ!【ジョウロ砲】を道のそばに置くメモ。ワナは【電線】がないと動かないメモ。電源から' + C.wireRange + 'マス以内(黄色い点線)なら電線が自動でつながるメモ!' },
+      text: '夜は虫が来るメモ!【ジョウロ砲】を道のそばに置くメモ。ワナは【電線】がないと動かないメモ。電源から' + C.wireRange + 'マス以内(黄色い点線)なら電線が自動でつながるメモ!建設も続けて置けるメモ。' },
     { id: 'night', name: '夜にする', base: () => 0, done: () => G.phase !== 'day', target: () => BTN('[data-cmd="night"]', '【夜にする】をクリック'),
       dropTool: true, text: 'じゅんび完了メモ!APが残っていても大丈夫。【夜にする】を押すメモ。夜は作業できないけど、ワナとタガヤ1号が守るメモ!' },
     { id: 'defend', name: '夜を見守る', night: true, base: () => G.day, done: (b) => G.phase !== 'night' && G.day > b || G.phase === 'over' || G.phase === 'reward',
@@ -289,7 +290,7 @@
   };
   function enter(i) {
     TUT.idx = i; const st = STEPS[i]; if (!st) return;
-    st._base = st.base ? st.base() : 0; stepSaid = -1; hoverFilterT = 0;
+    st._base = st.base ? st.base() : 0; stepSaid = -1; hoverT = 0;
     if (st.dropTool && ui().setTool && ui().tool) ui().setTool(null); // 道具を持ったままだと流れが見えないので、しまう
   }
   TUT.stop = function (skipped) {
@@ -520,7 +521,7 @@
     const dry = G.crops().filter((c) => c.dry).length;
     const gen = G.count('solar') * C.buildings.solar.gen;
     const todo = [];
-    if (ripe) todo.push('育った作物を<b>収穫</b>');
+    if (ripe) todo.push('育った作物を<b>ダブルクリックで収穫</b>');
     if (G.storage.length + ripe > 0 && G.rocket.fsm.state === 'idle') todo.push('<b>ロケット</b>で売る');
     if (dry) todo.push('水が届かない畑に<b>パイプ</b>');
     if (G.isBossDay()) todo.push('今夜は<b>ボス</b>!ワナを増やす');
@@ -596,8 +597,8 @@
       case 'morning': {
         if (!d.first && (!AUTO || Q.has('cards'))) queueCard(morningCard(), 2.1);
         night = null;
-        const ripe = G.crops().find((c) => c.fsm.state === 'ripe'); if (ripe) hint('ripe', '完熟!収穫するとタネが増える', [ripe.x, ripe.y]);
-        else { const gr = G.crops().find((c) => c.fsm.state === 'grown'); if (gr) hint('grown', '育った!クリックで収穫', [gr.x, gr.y]); }
+        const ripe = G.crops().find((c) => c.fsm.state === 'ripe'); if (ripe) hint('ripe', '完熟!ダブルクリックで収穫、タネが増える', [ripe.x, ripe.y]);
+        else { const gr = G.crops().find((c) => c.fsm.state === 'grown'); if (gr) hint('grown', '育った!ダブルクリックで収穫', [gr.x, gr.y]); }
         const dry = G.crops().find((c) => c.dry); if (dry) hint('dry', '水が届いてない…育たないメモ', [dry.x, dry.y]);
         break;
       }
@@ -652,8 +653,8 @@
   H.frame = function (dt) {
     try {
       if (TUT.active) {
-        const h = ui().hover, f = filterTile();
-        if (h && f && h.x === f[0] && h.y === f[1] && !ui().tool) hoverFilterT += dt; else hoverFilterT = Math.max(0, hoverFilterT - dt * 0.5);
+        const h = ui().hover, f = hoverTile();
+        if (h && f && h.x === f[0] && h.y === f[1] && !ui().tool) hoverT += dt; else hoverT = Math.max(0, hoverT - dt * 0.5);
         TUT.check();
       }
       drawLayer(dt);

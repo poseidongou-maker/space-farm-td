@@ -33,7 +33,7 @@ origin はすべて下端の中央 `[幅/2, 高さ]`。動くアニメはすべ�
 | pole | 電柱 | 16x16 | off 1f/1fps, on 8f/8fps |
 | generator | 燃料発電機 | 16x16 | off 1f/1fps, on 8f/12fps, busy 8f/16fps |
 | pipe | 水道管 | 16x16 | off 1f/1fps, on 8f/16fps |
-| tile | 地面 | 16x16 | waste, plain, rich, best, path は1フレーム、water は 8f/4fps のループ(波紋が揺れる。states には無いが地面描画用) |
+| tile | 地面 | 16x16 | waste, plain, rich, best, path, grass は1フレーム、water は 8f/4fps のループ(波紋が揺れる。states には無いが地面描画用)。オートタイル(となりとつながる地面、`tools/sprite-gen/autotile.py`): plain_auto / rich_auto / best_auto / path_auto / grass_auto は 5f(ケース 0 中身・1 外の角・2 左右のふち・3 上下のふち・4 内の角)、water_auto は 40f/4fps(波の位相×5+ケース)。game-ui.js がマスを 8x8 の 4 つに分け、角ごとに横・縦・ななめのとなりでケースを選んで 1/4 を写す(RPGツクールの A2 タイルと同じしくみ) |
 | icons | UIアイコン | 8x8 | 下の25個(各1フレーム, loop, fps 1) |
 
 ## 動きのメモ

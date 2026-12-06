@@ -50,6 +50,7 @@
       robots: [], enemies: [], fx: [], floats: [], projs: [], spawnQueue: [],
       spawnT: 0, nightT: 0, speed: 1, acc: 0, rewardT: 0, guardOn: true, bossAlive: false, bossKilledTonight: false,
       cloning: false, log: [], modalOpen: null, told: {}, roarT: 0,
+      dice: null, diceWait: false, bonusAp: 0, rewardMult: 1, diceLog: [], // 運命のサイコロ(game-dice.js)
     });
     // 盤面
     G.tiles = [];
@@ -277,6 +278,7 @@
       else { r.active = false; if (r.fsm.state !== 'charge') { r.fsm.force('idle'); r.fsm.send('nopower'); } tired++; }
     }
     G.apMax += G.relics.ap;
+    if (G.bonusAp) { G.apMax += G.bonusAp; lines.push('サイコロの特典で AP+' + G.bonusAp + 'メモ!'); G.bonusAp = 0; } // 運命のサイコロ
     if (tired) lines.push(`電力不足でロボ${tired}体が充電待ちメモ…`);
     // 施設
     for (const b of G.buildings()) {
@@ -311,6 +313,7 @@
       if (C.wave(G.day).includes('crow')) G.explain('crow', '今夜からメテオカラスが来るメモ。カラスは【ワナに守られていない作物】をねらって一直線に飛ぶメモ。ジョウロ砲は空に強い(対空×1.5)けど、トラクター砲の砲弾は空だと当たりにくい(対空×0.5)メモ!');
     }
     G.emit('morning', { first });
+    if (SF.dice && !first) SF.dice.onMorning(); // when: 'day' のときだけ朝に振る
   };
 
   // 作物: 経過日数 → 目標の段階まで grow を送る
@@ -575,7 +578,7 @@
   G.nightDemand = () => G.traps().filter((b) => b.connected && !b.shut).reduce((a, b) => a + C.buildings[b.type].nightPower, 0);
   G.startNight = function () {
     if (G.phase !== 'day') return;
-    G.phase = 'night'; G.nightT = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0;
+    G.phase = 'night'; G.nightT = 0; G.spawnT = 0.5; G.bossKilledTonight = false; G.nightKills = 0; G.acc = 0; G.rewardMult = 1;
     for (const b of G.buildings()) b.pending = false;
     G.setSpeed(C.nightSpeeds.includes(G.speed) ? G.speed : 1);
     G.spawnQueue = C.wave(G.day);
@@ -594,13 +597,21 @@
       if (r.fsm.state === 'walk' || r.fsm.state === 'work') r.fsm.force('idle');
       if (G.guardOn && r.active) { r.fsm.send('guard'); r.cd = 0; const i = G.robots.indexOf(r); r.postX = C.house.x - 0.5 - (i % 3) * 0.9; r.postY = C.house.y + 1.5 + Math.floor(i / 3) * 0.9; }
     }
+    G.sfx('night_start');
+    G.burnedTonight = burned;
+    // 運命のサイコロ: 出目はここで決まる。画面で振る間は G.diceWait で夜を止め、終わったら G.nightAnnounce()
+    if (SF.dice) SF.dice.onNight();
+    if (!G.diceWait) G.nightAnnounce();
+    G.emit('night');
+  };
+  // 夜の敵の数をメモリが言う(サイコロのあと)
+  G.nightAnnounce = function () {
     const cnt = {};
     for (const k of G.spawnQueue) cnt[k] = (cnt[k] || 0) + 1;
     const desc = Object.entries(cnt).map(([k, n]) => C.enemies[k].name + n + '匹').join('、');
-    G.sfx('night_start');
+    const burned = G.burnedTonight;
     G.say(`夜だメモ!${desc}が来るメモ!` + (burned ? `(発電機で燃料${burned}を燃やしたメモ)` : '') + (G.nightDemand() === 0 ? ' …ワナが1つも動いてないメモ!?' : ''), 'alarm');
     G.explain('smell', 'バッタは作物のにおいをかぎつけて、道から寄り道するメモ。においの届く距離は日ごとにのびて、今夜は' + G.smellRadius() + 'マス(赤い範囲)。高い作物ほどねらわれるメモ!');
-    G.emit('night');
   };
 
   function spawn(kind) {
@@ -630,13 +641,14 @@
     if (e.hp <= 0) {
       e.fsm.send('kill');
       if (e.target && e.target.claimedBy === e) e.target.claimedBy = null;
-      G.money += e.d.reward; G.kills++; G.nightKills++;
+      const reward = Math.round(e.d.reward * (G.rewardMult || 1)); // サイコロで「多い」夜は賞金も増える
+      G.money += reward; G.kills++; G.nightKills++;
       if (src && src.kills != null) src.kills++;
-      if (G.speed < 16 || e.d.reward >= 10) G.floatText('+' + e.d.reward + 'C', e.x, e.y - 1.2, '#9fffa0');
+      if (G.speed < 16 || reward >= 10) G.floatText('+' + reward + 'C', e.x, e.y - 1.2, '#9fffa0');
       fertileDeath(e.x, e.y);
       if (G.kills % C.fertPerKills === 0) { G.fert++; G.floatText('肥し+1', e.x, e.y - 1.8, '#d9a7ff'); }
       G.sfx(e.kind === 'queen' ? 'boss_die' : 'enemy_die', panX(e.x));
-      G.emit('kill', { e, reward: e.d.reward });
+      G.emit('kill', { e, reward });
       if (e.kind === 'queen') { G.bosses++; G.bossKilledTonight = true; G.bossAlive = false; G.say('女王イナゴを倒したメモ!!やったメモーー!', 'cheer'); }
     } else { G.sfx('enemy_hit', Object.assign({ volume: 0.6 }, panX(e.x))); if (e.fsm.can('hurt')) e.fsm.send('hurt'); }
   };
@@ -837,6 +849,7 @@
   // 1倍でも16倍でも同じ順番で同じ計算をする(=同じ結果)。演出だけのもの(数字・エフェクト・セリフ)は実時間で進める。
   G.update = function (rawDt) {
     if (G.phase === 'title' || G.paused) return; // G.paused: 説明画面を開いている間は止める(game-help.js)
+    if (G.diceWait) G.acc = 0; // 運命のサイコロを振っている間は夜の時間を進めない(下の固定ステップを回さない)
     rawDt = Math.min(0.1, Math.max(0, rawDt));
     // 演出(実時間)
     const fdt = rawDt * Math.min(2, G.phase === 'night' ? G.speed : 1);
@@ -863,7 +876,7 @@
     G.acc += rawDt * ts * (G.phase === 'night' ? G.speed : 1);
     const STEP = C.simStep, ph = G.phase;
     let n = 0;
-    while (G.acc >= STEP - 1e-9 && n < C.maxStepsPerFrame) {
+    while (!G.diceWait && G.acc >= STEP - 1e-9 && n < C.maxStepsPerFrame) {
       G.acc -= STEP; n++;
       G.step(STEP);
       if (G.phase !== ph) { G.acc = 0; break; } // 朝になった・ゲームオーバー: 残りは捨てる

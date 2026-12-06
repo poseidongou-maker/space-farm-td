@@ -154,6 +154,36 @@ SF.CFG = {
     return w;
   },
 
+  // ---- 運命のサイコロ(src/game-dice.js) ----
+  // サイコロ2つの合計で今夜の敵の数が変わる。ぞろ目なら特典。出目はシード(G.seed と日)から前もって決めるので、
+  // クリックのタイミングでは変わらない。?auto=… と Node のテストでは画面を出さずにすぐ決まる。URL の &dice=6,6 で出目を固定(デバッグ)。
+  dice: {
+    enabled: true,
+    when: 'night',            // 'night' = 夜のはじめ(「夜がくる」のバナーのあと、敵が出る前)/ 'day' = 朝のバナーのあと(その夜の分を振る。1日目だけは夜)
+    showAfter: 1.6,           // 夜のバナーを見せてからサイコロを出すまでの秒数(実時間)
+    tutorialAutoThrow: 1.8,   // チュートリアル中は、この秒数で自動で投げる
+    autoClose: 7,             // 結果を見せてから自動で閉じるまでの秒数(クリックですぐ閉じる)
+    // 合計 → 今夜の敵の数の倍率(ボスは数に入れない。女王イナゴはかならず来る)。reward = 今夜の撃破賞金の倍率
+    table: [
+      { min: 2,  max: 4,  id: 'few',    label: '少ない', mult: 0.7, reward: 1.0, col: '#8affa0' },
+      { min: 5,  max: 9,  id: 'normal', label: 'ふつう', mult: 1.0, reward: 1.0, col: '#ffd27a' },
+      { min: 10, max: 12, id: 'many',   label: '多い!', mult: 1.3, reward: 1.25, col: '#ff7a7a' },
+    ],
+    // ぞろ目(2-2〜5-5)の特典。この中から1つ(出目と同じシードで決まる)
+    bonuses: [
+      { id: 'ap',      name: '早起きドリンク', desc: '明日の AP +2', ap: 2 },
+      { id: 'money',   name: 'へそくり発見',   desc: 'お金 +(40 + 10×日)C', money: 40, moneyPerDay: 10 },
+      { id: 'upgrade', name: 'ただで強化券',   desc: 'いちばん低いレベルのワナを1つ、ただで強化(なければお金)', upgrade: 1 },
+      { id: 'fert',    name: '肥料の大袋',     desc: '肥料 +3', fert: 3 },
+      { id: 'water',   name: '彗星の氷',       desc: '浄水 +12', water: 12 },
+      { id: 'seed',    name: 'レアなタネ',     desc: 'ネビュラトマト×2 か クリスタルメロン×1', seeds: [['tomato', 2], ['melon', 1]] },
+    ],
+    // 6-6 大当たり: 全部のせ
+    jackpot: { id: 'jackpot', name: '大当たり!宇宙ジャックポット', desc: 'お金 +(100 + 20×日)C・明日の AP +3・肥料 +3・ワナ1つただで強化', money: 100, moneyPerDay: 20, ap: 3, fert: 3, upgrade: 1 },
+    // 1-1 ピンゾロ: なぐさめ(敵はいちばん少ないので、実はちょっと当たり)
+    pinzoro: { id: 'pinzoro', name: 'ピンゾロのなぐさめ', desc: 'ルナカブのタネ +3・肥料 +1', seeds: [['turnip', 3]], fert: 1, all: true },
+  },
+
   // ---- 見張りロボ(夜) ----
   guard: { dmg: 4, interval: 0.8, reach: 0.9, speed: 2.5, chase: 7 },
   robotSpeed: 8,              // 昼の移動速度(マス/秒、演出用)

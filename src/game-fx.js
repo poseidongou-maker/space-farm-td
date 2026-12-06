@@ -64,7 +64,7 @@
       case 'morning': if (!d.first) morningBanner(); break;
       case 'night': {
         const boss = G.bossAlive;
-        banner('夜がくる', boss ? '女王イナゴの気配…!' : G.day + '日目の夜 ・ 敵 ' + G.spawnQueue.length + '匹', boss ? '#ff7090' : '#a8b8ff', 2.2);
+        banner('夜がくる', boss ? '女王イナゴの気配…!' : G.diceWait ? G.day + '日目の夜 ・ 運命のサイコロで敵の数が決まる…' : G.day + '日目の夜 ・ 敵 ' + G.spawnQueue.length + '匹', boss ? '#ff7090' : '#a8b8ff', 2.2);
         break;
       }
       case 'seasonClear': banner('シーズンクリア', 'シーズン' + d.season + ' 女王イナゴを倒したメモ!', '#ffe060', J.rewardDelay, { gold: true }); break;
@@ -385,7 +385,7 @@
     if (FX.flashT > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(0.7, FX.flashT * 3)})`; ctx.fillRect(0, 0, C.W, C.H); }
   };
   // 画面中央のバナー(高解像度のいちばん上のキャンバス)
-  const JFONT = '"Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", sans-serif';
+  const JFONT = '"BIZ UDPGothic", "Meiryo", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif';
   FX.drawBanners = function (u, S, clock) {
     for (const b of banners) {
       const inK = Math.min(1, b.t / 0.3), outK = Math.max(0, (b.t - (b.life - 0.35)) / 0.35);

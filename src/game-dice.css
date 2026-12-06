@@ -1,0 +1,87 @@
+/* 運命のサイコロ(src/game-dice.js)。#stage いっぱいの重ね板。大きさは #stage に合わせる(cq 単位)ので、--s が小数でも崩れない */
+#dice { position: absolute; inset: 0; z-index: 42; container-type: size; overflow: hidden; user-select: none; cursor: pointer;
+  font-family: inherit; color: #fff; /* 字体は #stage(game.css)に合わせる */
+  background: radial-gradient(ellipse at 50% 55%, #2a1650d8, #0a0418f0 75%); }
+#dice.hidden { display: none; }
+#dice.in { animation: dzIn .3s ease-out; }
+#dice.out { animation: dzOut .3s ease-in forwards; pointer-events: none; }
+@keyframes dzIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dzOut { to { opacity: 0; } }
+#dice.boss { background: radial-gradient(ellipse at 50% 55%, #4a1030d8, #12040cf0 75%); }
+
+.dz-panel { position: absolute; inset: 2.5cqh 6cqw; display: flex; flex-direction: column; align-items: center; gap: 1cqh; }
+.dz-title { display: flex; align-items: baseline; gap: 2cqw; margin-top: 1cqh; }
+.dz-badge { font-weight: 900; font-size: max(26px, 6.4cqmin); letter-spacing: .08em; color: #ffe07a; padding: .05em .6em; border-radius: .3em;
+  background: linear-gradient(#5a2a90, #34146a); border: max(2px, .5cqmin) solid #ffd27a; box-shadow: 0 .5cqmin 0 #1a0838, 0 0 3cqmin #ffd27a50;
+  text-shadow: 0 .4cqmin 0 #6a2a10, 0 0 1cqmin #ff9a3a; transform: rotate(-2deg); }
+#dice.spin .dz-badge { animation: dzWob .5s ease-in-out infinite alternate; }
+@keyframes dzWob { from { transform: rotate(-3deg) scale(1); } to { transform: rotate(2deg) scale(1.04); } }
+.dz-sub { font-size: max(18px, 3.4cqmin); color: #c8b8ff; font-weight: bold; }
+
+/* テーブル(サイコロが転がる所) */
+.dz-table { position: relative; width: 100%; height: 37cqh; flex: none; }
+.dz-felt { position: absolute; left: 6%; right: 6%; bottom: 2%; height: 34%; border-radius: 50%;
+  background: radial-gradient(ellipse, #2a7a5a 0%, #1a5a44 60%, #0e3a2c 100%); border: max(3px, .8cqmin) solid #8a5a2a; box-shadow: inset 0 -1cqmin 0 #0006, 0 1cqmin 0 #0008;
+  image-rendering: pixelated; }
+.dz-felt::after { content: ''; position: absolute; inset: 18% 22%; border: max(2px, .4cqmin) dashed #ffffff22; border-radius: 50%; }
+.dz-die { position: absolute; left: 0; top: 0; width: 17cqmin; height: 18.4cqmin; will-change: transform; }
+.dz-die canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; transform: rotate(var(--rot, 0deg)); filter: drop-shadow(0 .6cqmin 0 #0006); }
+.dz-shadow { position: absolute; left: 12%; right: 12%; bottom: -2%; height: 14%; border-radius: 50%; background: #000a;
+  transform: translateY(var(--shy, 0)) scale(var(--sh, 1)); opacity: var(--sh, 1); }
+.dz-die.land canvas { animation: dzLand .28s ease-out; }
+@keyframes dzLand { 0% { transform: scale(1.25, .75); } 60% { transform: scale(.92, 1.1); } 100% { transform: scale(1); } }
+
+/* 合計とスタンプ */
+.dz-sum { position: absolute; left: 50%; top: 0; transform: translateX(-50%) scale(0); font-weight: 900; font-size: max(48px, 13cqmin); line-height: 1; color: #fff;
+  text-shadow: 0 .8cqmin 0 #3a2060, 0 0 3cqmin #ffd27a; display: flex; align-items: baseline; gap: 1cqw; white-space: nowrap; pointer-events: none; }
+.dz-sum small { font-size: max(20px, 5cqmin); color: #e0d0ff; }
+#dice.reveal .dz-sum { animation: dzPop .45s cubic-bezier(.2, 1.8, .4, 1) forwards; }
+@keyframes dzPop { from { transform: translateX(-50%) scale(0) rotate(-20deg); } to { transform: translateX(-50%) scale(1) rotate(0); } }
+.dz-stamp { position: absolute; right: 3%; top: 4%; font-weight: 900; font-size: max(30px, 8cqmin); color: var(--c, #fff); padding: .1em .45em; border: max(4px, 1cqmin) solid var(--c, #fff);
+  border-radius: .25em; transform: rotate(-14deg) scale(0); opacity: 0; background: #0008; text-shadow: 0 .4cqmin 0 #000; pointer-events: none; }
+#dice.reveal .dz-stamp { animation: dzStamp .4s .25s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+@keyframes dzStamp { 0% { transform: rotate(-14deg) scale(3); opacity: 0; } 60% { opacity: 1; } 100% { transform: rotate(-14deg) scale(1); opacity: 1; } }
+#dice.tier-many.reveal .dz-panel { animation: dzShake .35s .3s; }
+@keyframes dzShake { 20% { transform: translate(-1cqmin, .5cqmin); } 40% { transform: translate(1cqmin, -.5cqmin); } 60% { transform: translate(-.6cqmin, 0); } 80% { transform: translate(.4cqmin, .3cqmin); } }
+
+/* ぞろ目 */
+.dz-zoro { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(0); font-weight: 900; font-size: max(44px, 13cqmin); color: #ffe060; white-space: nowrap;
+  text-shadow: 0 .8cqmin 0 #a03010, 0 0 2cqmin #fff, 0 0 5cqmin #ffb040; pointer-events: none; opacity: 0; }
+#dice.zorome .dz-zoro { animation: dzZoro 1.6s cubic-bezier(.2, 1.6, .4, 1) forwards; }
+@keyframes dzZoro { 0% { transform: translate(-50%, -50%) scale(0) rotate(-30deg); opacity: 1; } 25% { transform: translate(-50%, -50%) scale(1.15) rotate(4deg); opacity: 1; }
+  70% { transform: translate(-50%, -50%) scale(1) rotate(0); opacity: 1; } 100% { transform: translate(-50%, -140%) scale(.55); opacity: 0; } }
+#dice.pinzoro .dz-zoro { color: #b0b8d0; text-shadow: 0 .8cqmin 0 #303050; }
+.dz-rays { position: absolute; left: 50%; top: 42%; width: 160cqmax; height: 160cqmax; margin: -80cqmax 0 0 -80cqmax; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: repeating-conic-gradient(#ffd27a30 0 10deg, transparent 10deg 20deg); }
+#dice.zorome .dz-rays { opacity: 1; animation: dzRays 6s linear infinite; transition: opacity .4s; }
+#dice.jackpot .dz-rays { background: repeating-conic-gradient(#ff7ab040 0 8deg, #ffe06040 8deg 16deg, transparent 16deg 24deg); animation-duration: 3s; }
+#dice.pinzoro .dz-rays { background: repeating-conic-gradient(#8090b018 0 10deg, transparent 10deg 20deg); animation-duration: 20s; }
+@keyframes dzRays { to { transform: rotate(360deg); } }
+.dz-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#dice.zorome:not(.pinzoro) .dz-flash { animation: dzFlash .5s ease-out; }
+@keyframes dzFlash { 0% { opacity: .85; } 100% { opacity: 0; } }
+.dz-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.dz-confetti i { position: absolute; top: -4cqh; width: 1.4cqmin; height: 2.2cqmin; background: var(--c); animation: dzFall var(--du) var(--d) linear forwards; }
+@keyframes dzFall { to { transform: translate(var(--dx), 110cqh) rotate(var(--rot)); } }
+
+/* 効果・特典・メモリ */
+.dz-effect { font-size: max(20px, 4.6cqmin); font-weight: bold; text-align: center; min-height: 1.4em; text-shadow: 0 .3cqmin 0 #000; }
+.dz-tbl { display: flex; gap: 1.6cqw; font-size: max(18px, 3.3cqmin); font-weight: bold; }
+.dz-tbl em { font-style: normal; color: var(--c); padding: .1em .6em; border: max(1px, .3cqmin) solid var(--c); border-radius: 1em; background: #0006; }
+.dz-bonus { min-height: 0; }
+.dz-card { display: flex; flex-direction: column; align-items: center; padding: .25em 1.4em .3em; border-radius: .5em; font-size: max(18px, 3.4cqmin); line-height: 1.35;
+  background: linear-gradient(#ffe8a0, #ffc850); color: #3a1a00; border: max(2px, .5cqmin) solid #fff; box-shadow: 0 .6cqmin 0 #8a4a10, 0 0 4cqmin #ffd27a90;
+  animation: dzCard .55s .3s cubic-bezier(.2, 1.6, .4, 1) both; }
+.dz-card small { font-size: .75em; font-weight: bold; color: #a04010; margin-right: .6em; }
+.dz-card b { font-size: 1.25em; }
+.dz-card div { display: flex; align-items: baseline; }
+#dice.pinzoro .dz-card { background: linear-gradient(#e0e4f0, #a8b0c8); color: #20243a; box-shadow: 0 .6cqmin 0 #404860; }
+@keyframes dzCard { from { transform: translateY(6cqh) rotateX(80deg) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.dz-talk { display: flex; align-items: center; gap: 1.4cqw; max-width: 92%; padding: .4em .9em .4em .5em; border-radius: .6em; font-size: max(18px, 3.3cqmin); line-height: 1.35;
+  background: linear-gradient(#0e2440f0, #0a1830f0); border: 1px solid #80f0ffa0; }
+.dz-talk b { display: block; color: var(--cyan, #80f0ff); font-size: .8em; }
+.dz-face .spr { width: 8cqmin; height: 8cqmin; image-rendering: pixelated; }
+.dz-prompt { font-size: max(20px, 4cqmin); font-weight: bold; color: #ffe07a; min-height: 1.3em; text-shadow: 0 .3cqmin 0 #000; animation: dzBlink 1s steps(2) infinite; }
+@keyframes dzBlink { 50% { opacity: .45; } }
+/* 夕方のまとめカード(game-help.js)のサイコロの印 */
+.pcard .dcIc { image-rendering: pixelated; background-size: 100% 100%; }

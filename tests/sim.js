@@ -17,7 +17,7 @@ const sb = { console, Math, JSON, Object, Array, String, Map, Set, Number, Error
   location: { search: process.argv[2] || '' }, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: (f) => { sb._raf = f; },
   document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el(), addEventListener: noop } };
 Object.assign(sb, { addEventListener: noop, innerWidth: 1280, innerHeight: 800 }); vm.createContext(sb); sb.window = sb;
-const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-ui.js', 'src/game-help.js'];
+const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-dice.js', 'src/game-ui.js', 'src/game-help.js'];
 for (const f of files) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
 const SF = sb.SF, G = SF.game, C = SF.CFG, MN = SF.menu;
 const fail = (m) => { console.log('FAIL: ' + m); process.exitCode = 1; };
@@ -153,6 +153,71 @@ function nightRun(speed, seed, fps) {
   for (const [n, o] of [['16x', b], ['8x@20fps', c], ['4x@144fps', d]]) ok(Math.abs(a.power - o.power) < 0.01, `速度の決定性 power ${n}`);
   ok(a.kills > 5 && b.frames * 10 < a.frames, '16倍は1倍より10倍以上速く終わる');
   ok(SF.errors.length === 0, 'エラーなし');
+}
+
+// ---- 運命のサイコロ(game-dice.js): シードで決まる・敵の数の倍率・ぞろ目の特典 ----
+{
+  const DC = C.dice, DX = SF.dice;
+  ok(DX.instant, 'Node ではサイコロは画面なしで即決');
+  // 同じシード・同じ日なら同じ出目。ゲームの行動(G.rand の消費)では変わらない
+  G.newRun(4242); const p1 = DX.preroll(3); for (let i = 0; i < 50; i++) G.rand(); const p2 = DX.preroll(3);
+  G.newRun(4242); const p3 = DX.preroll(3);
+  ok(p1.a === p2.a && p1.b === p2.b && p1.a === p3.a && p1.b === p3.b && p1.sum === p1.a + p1.b, 'サイコロの決定性 ' + [p1.a, p1.b, p3.a, p3.b]);
+  // 分布(だいたい): 合計 2〜12、ぞろ目は約 1/6
+  const hist = {}; let dbl = 0, N = 3000;
+  for (let s = 1; s <= N; s++) { G.setSeed(s); const r = DX.preroll(1 + (s % 9)); hist[r.sum] = (hist[r.sum] || 0) + 1; if (r.doubles) dbl++; }
+  ok(Object.keys(hist).every((k) => k >= 2 && k <= 12) && hist[7] > hist[2] * 3 && Math.abs(dbl / N - 1 / 6) < 0.03, 'サイコロの分布 ' + JSON.stringify(hist) + ' doubles ' + (dbl / N).toFixed(3));
+  // 倍率: 出目を固定して夜を始める
+  const nightWith = (a, b, day, seed) => { G.newRun(seed || 77); G.day = day || 4; DX.setForce(a, b); const base = C.wave(G.day); G.startNight(); DX.setForce(null); return { base, q: G.spawnQueue.slice(), r: G.dice }; };
+  const nonBoss = (q) => q.filter((k) => !C.enemies[k].boss).length;
+  for (const [a, b] of [[1, 2], [3, 4], [5, 6]]) {
+    const { base, q, r } = nightWith(a, b, 5);
+    const t = DC.table.find((x) => a + b >= x.min && a + b <= x.max);
+    ok(r.tier === t && nonBoss(q) === Math.max(1, Math.round(nonBoss(base) * t.mult)) && G.rewardMult === t.reward && !G.diceWait,
+      `サイコロ ${a}+${b}: 敵 ${nonBoss(base)}→${nonBoss(q)}(×${t.mult})賞金×${G.rewardMult}`);
+  }
+  { // 「多い」夜は賞金も増える
+    nightWith(5, 6, 4); const m0 = G.money; const e = { kind: 'beetle', d: C.enemies.beetle, fsm: new SF.Fsm('enemy', 'beetle'), x: 3, y: 7, hp: 1, maxHp: 1 };
+    G.enemies.push(e); G.hurtEnemy(e, 999); ok(G.money - m0 === Math.round(C.enemies.beetle.reward * 1.25), '多い夜の賞金 ×1.25: +' + (G.money - m0));
+  }
+  { // ボスの夜: サイコロが小さくても女王イナゴはかならず来る
+    const { q, r } = nightWith(1, 2, 7); ok(q.includes('queen') && q[q.length - 1] === 'queen' && r.boss && G.bossAlive, 'ボスの夜も女王イナゴは来る');
+  }
+  { // ぞろ目(2〜5): 特典が1つ入る
+    G.newRun(5); G.money += 300; G.ap += 5; G.act('build', 23, 8, 'sprinkler');
+    const before = { money: G.money, fert: G.fert, water: G.water, seeds: JSON.stringify(G.seeds), lv: G.tile(23, 8).b.lv, bonusAp: G.bonusAp };
+    DX.setForce(4, 4); G.startNight(); DX.setForce(null);
+    const r = G.dice, B = r.bonus;
+    ok(r.doubles && DC.bonuses.includes(B) && r.bonusApplied && r.gains.length > 0, 'ぞろ目の特典: ' + (B && B.id) + ' ' + r.gains.join('/'));
+    const changed = G.money > before.money || G.fert > before.fert || G.water > before.water || JSON.stringify(G.seeds) !== before.seeds || G.tile(23, 8).b.lv > before.lv || G.bonusAp > before.bonusAp;
+    ok(changed, 'ぞろ目の特典がゲームに反映された');
+    // 6つの特典がどれも使える(シードを変えて全部出るか)
+    const seen = new Set(); for (let s = 1; s < 400 && seen.size < DC.bonuses.length; s++) { G.setSeed(s); DX.setForce(2, 2); seen.add(DX.preroll(2).bonus.id); } DX.setForce(null);
+    ok(seen.size === DC.bonuses.length, 'ぞろ目の特典は全部出る ' + [...seen]);
+  }
+  { // 6-6 大当たり: お金・明日の AP・肥料・ワナ強化
+    G.newRun(6); G.money += 300; G.ap += 5; G.act('build', 23, 8, 'sprinkler'); const m0 = G.money, f0 = G.fert, ap0 = G.apMax;
+    DX.setForce(6, 6); G.startNight(); DX.setForce(null);
+    const J = DC.jackpot;
+    ok(G.dice.bonus === J && G.money === m0 + J.money + J.moneyPerDay * G.day && G.fert === f0 + J.fert && G.bonusAp === J.ap && G.tile(23, 8).b.lv === 2 && G.dice.tier.id === 'many', '6-6 大当たり ' + G.dice.gains.join('/'));
+    G.skipNight(); G.setSpeed(16); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame(); for (let i = 0; i < 3; i++) frame();
+    ok(G.phase === 'day' && G.apMax === ap0 + J.ap && G.bonusAp === 0, '翌朝 AP +' + J.ap + ' (apMax ' + G.apMax + ')');
+  }
+  { // 1-1 ピンゾロ: なぐさめ
+    G.newRun(8); const t0 = G.seeds.turnip, f0 = G.fert; DX.setForce(1, 1); G.startNight(); DX.setForce(null);
+    ok(G.dice.bonus === DC.pinzoro && G.seeds.turnip === t0 + 3 && G.fert === f0 + 1 && G.dice.tier.id === 'few', '1-1 ピンゾロのなぐさめ');
+  }
+  { // サイコロを振っている間(G.diceWait)は夜が進まない
+    G.newRun(9); G.startNight(); G.diceWait = true; const nt = G.nightT, sq = G.spawnQueue.length; for (let i = 0; i < 60; i++) frame();
+    ok(G.nightT === nt && G.spawnQueue.length === sq && G.enemies.length === 0, 'サイコロ中は夜が止まる'); G.diceWait = false;
+  }
+  { // 同じシードの夜は、出目も結果も同じ(サイコロ込みの決定性)。出目は日ごとに変わる
+    const a = nightRun(1, 999), b = nightRun(16, 999);
+    for (const k of ['hp', 'kills', 'money', 'fert', 'traps', 'crops']) ok(a[k] === b[k], `サイコロ込みの決定性 ${k}: ${a[k]} / ${b[k]}`);
+    const days = new Set(); for (let d = 1; d <= 12; d++) { G.setSeed(999); const r = DX.preroll(d); days.add(r.a * 10 + r.b); }
+    ok(days.size >= 5, '出目は日ごとに変わる ' + [...days]);
+  }
+  console.log('dice ok: log', JSON.stringify(G.diceLog));
 }
 
 // ---- チュートリアル(game-help.js): 行動するとステップが進み、夜を越すと終わる ----

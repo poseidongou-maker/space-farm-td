@@ -510,7 +510,7 @@
       row(I('attack'), traps.length ? `ワナ ${on}台が動く` + (off ? ` / <em>${off}台は電線なし</em>` : '') : '<em>ワナが1台もない!</em>', traps.length && !off ? 'good' : 'bad') +
       row(I('power'), `電力 ${pw}(今夜ワナが使う ≈${demand})`, pw >= demand ? 'good' : 'warn') +
       row(I('harvest'), crops ? `作物 ${crops}マス … バッタがにおいで寄ってくる` : '作物なし') +
-      rk + `<div class="pnext">朝になると: 作物が育つ(浄水 −${G.crops().filter((c) => !c.dry && c.fsm.state !== 'eaten').length})</div>`;
+      (SF.dice && SF.dice.cardRow ? SF.dice.cardRow(row) : '') + rk + `<div class="pnext">朝になると: 作物が育つ(浄水 −${G.crops().filter((c) => !c.dry && c.fsm.state !== 'eaten').length})</div>`;
   }
   function morningCard() {
     const n = night; if (!n) return '';
@@ -581,7 +581,7 @@
     switch (type) {
       case 'night': {
         night = { hp: G.houseHp, kills: 0, reward: 0, eaten: 0, sale: 0, days: new Map(G.crops().map((c) => [c, c.days])) };
-        if (!AUTO || Q.has('cards')) queueCard(duskCard(), 1.5);
+        if ((!AUTO || Q.has('cards')) && !G.diceWait) queueCard(duskCard(), 1.5); // サイコロを振る夜は振ったあと(diceDone)
         hint('enemyIn', '敵はここから来るメモ!', [0.6, C.path[0][1]]);
         break;
       }
@@ -601,6 +601,7 @@
         const dry = G.crops().find((c) => c.dry); if (dry) hint('dry', '水が届いてない…育たないメモ', [dry.x, dry.y]);
         break;
       }
+      case 'diceDone': if (d.ui && G.phase === 'night' && (!AUTO || Q.has('cards'))) queueCard(duskCard(), 0.6); break;
       case 'newRun': cardT = 0; cardShowAt = -1; hintQ = []; hintCur = null; night = null; break;
       case 'work': {
         const at = [d.x, d.y];

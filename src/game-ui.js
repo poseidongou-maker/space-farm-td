@@ -4,11 +4,16 @@
   const SF = window.SF, C = SF.CFG, G = SF.game, FX = SF.fx, MN = SF.menu;
   const T = C.TILE;
   const $ = (id) => document.getElementById(id);
-  const cv = $('cv'), ctx = cv.getContext('2d');
+  // 盤面は 480x270 の小さいキャンバス(low)に描き、毎フレーム #cv へ整数倍で拡大して写す。
+  // #cv の表示サイズ(CSS)は小数倍でもよい: 整数倍の絵をなめらかに縮めるので、ドットの太さがそろい継ぎ目も出ない。
+  const cv = $('cv'), vctx = cv.getContext('2d');
+  const low = document.createElement('canvas'); low.width = C.W; low.height = C.H;
+  const ctx = low.getContext('2d');
   const ui = $('ui'), uctx = ui.getContext('2d');
   const top = $('top'), tctx = top.getContext('2d');
   const Q = new URLSearchParams(location.search);
-  let S = 2;                       // 拡大率
+  let S = 2;                       // 拡大率(CSS px / ゲームの1ドット。小数もある)
+  let dpr = 1, K = 2;              // 画面の devicePixelRatio、#cv の整数倍率
   let tool = null, toolArg = null; // 選択中の道具
   let hover = null;                // マウス下のマス
   let mouse = null;                // マウスの画面座標
@@ -175,6 +180,8 @@
   // ---------- 描画 ----------
   function render() {
     const off = FX.offset();
+    // 毎フレーム全体を塗る(盤面の下の帯 y=248〜270 やゆれの端が消されずに、花粉やホタルの跡が線になって残っていた)
+    ctx.fillStyle = '#120a22'; ctx.fillRect(0, 0, C.W, C.H);
     ctx.save(); ctx.translate(off.x, off.y);
     FX.drawSky(ctx, clock);
     // 地面
@@ -227,6 +234,8 @@
     FX.drawAmbient(ctx, clock);
     FX.drawAlert(ctx, clock);
     ctx.restore();
+    vctx.imageSmoothingEnabled = false;
+    vctx.drawImage(low, 0, 0, cv.width, cv.height);
   }
   function shadow(x, y, w) { ctx.fillStyle = '#00000040'; ctx.fillRect(Math.round(x - w / 2), Math.round(y) - 1, w, 2); ctx.fillRect(Math.round(x - w / 2) + 1, Math.round(y), w - 2, 1); }
   // 建物: 置いた直後(ロボが着く前)は設計図の影、着いたら上から落ちてきて弾む
@@ -322,7 +331,7 @@
 
   // 高解像度の文字(ダメージ数値・FSMラベル)
   function renderUi() {
-    uctx.clearRect(0, 0, ui.width, ui.height);
+    uctx.setTransform(dpr, 0, 0, dpr, 0, 0); uctx.clearRect(0, 0, C.W * S, C.H * S);
     const off = FX.offset();
     uctx.save(); uctx.translate(off.x * S, off.y * S);
     uctx.textAlign = 'center'; uctx.textBaseline = 'bottom'; uctx.lineJoin = 'round';
@@ -331,7 +340,7 @@
       // 「ポン!」は小さく出てから大きく弾んで縮む
       const pop = f.pop ? (f.t < 0.1 ? 0.4 + f.t / 0.1 * 1.0 : 1.4 - Math.min(0.4, (f.t - 0.1) * 2.5)) : 1 + 0.6 * Math.max(0, 1 - f.t / 0.12);
       uctx.globalAlpha = Math.max(0, Math.min(1, (1 - k) * 2.2));
-      uctx.font = `bold ${Math.round((f.big ? 7.5 : f.pop ? 6.2 : 5.5) * S * pop)}px "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif`;
+      uctx.font = `bold ${Math.round((f.big ? 7.5 : f.pop ? 6.2 : 5.5) * S * pop)}px "BIZ UDPGothic", "Meiryo", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif`;
       const X = f.x * T * S, Y = (C.TOP + f.y * T - rise) * S;
       uctx.save(); uctx.translate(X, Y); if (f.pop) uctx.rotate(Math.sin(f.t * 30) * Math.max(0, 0.25 - f.t) * 0.8);
       uctx.lineWidth = Math.max(2, S * 1.6); uctx.strokeStyle = '#1a0d22'; uctx.strokeText(f.text, 0, 0);
@@ -357,7 +366,7 @@
       lab(G.rocket.fsm, C.rocketPad.x + 0.5, C.rocketPad.y - 0.6); lab(G.guide.fsm, G.guide.x, G.guide.y - 0.9);
     }
     uctx.restore();
-    tctx.clearRect(0, 0, top.width, top.height);
+    tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, C.W * S, C.H * S);
     drawRocketTop();
     FX.drawCoins(tctx, S);
     FX.drawBanners(tctx, S, clock);
@@ -462,7 +471,7 @@
     const n = Math.min(text.length, Math.floor(typed));
     const shown = text ? text.slice(0, n) : '';
     if (tt.dataset.v !== shown) { tt.dataset.v = shown; tt.innerHTML = shown.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/【([^】]+)】/g, '<b>【$1】</b>') + (n < text.length ? '<span class="caret"></span>' : ''); }
-    el.classList.toggle('alarm', gd.fsm.state === 'alarm');
+    el.classList.toggle('alarm', !!text && gd.fsm.state === 'alarm'); // 話していない時は赤くしない
     el.classList.toggle('empty', !text);
     el.classList.toggle('more', !!text && n >= text.length && (gd.queue.length > 0 || !gd.sticky));
     // 顔
@@ -536,7 +545,7 @@
       for (const k of C.buildMenu) {
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
         const b = btn(sub, `${MN.sprite(k, 'mini')}${d.name}<small>${locked ? '未解放' : d.cost + 'C'}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, locked || G.money < d.cost, toolArg === k);
-        b.dataset.b = k;
+        b.dataset.b = k; b.classList.add('bb'); // 値段は右上の札(1行に収める)
         b.onmouseenter = () => MN.buildPop(b, k); b.onmouseleave = () => MN.hideBuildPop();
       }
     } else if (day) sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: tool ? '' : '道具を選んで左クリック、またはマスを右クリックでできること一覧。Esc で解除。M で音のオン/オフ。' }));
@@ -674,11 +683,21 @@
   });
   const db = document.createElement('button'); db.id = 'dbgBtn'; db.textContent = 'デバッグ'; db.onclick = toggleDebug; document.body.append(db);
 
+  // 画面いっぱいに広げる(小数倍)。下のツールバーは --u(= S/2)で一緒に大きくなるので、その高さ(S=2 の時 TB px)も含めて決める。
+  const TB = 72, MARGIN = 8;
   function resize() {
-    const tbH = 110;
-    S = Math.max(1, Math.floor(Math.min(window.innerWidth / C.W, (window.innerHeight - tbH) / C.H)));
-    document.documentElement.style.setProperty('--s', S);
-    ui.width = C.W * S; ui.height = C.H * S; top.width = C.W * S; top.height = C.H * S;
+    dpr = window.devicePixelRatio || 1;
+    let s = Math.min((window.innerWidth - MARGIN * 2) / C.W, (window.innerHeight - MARGIN * 2) / (C.H + TB / 2));
+    // 盤面の大きさが画面のピクセルちょうどになるように(480 と 270 の公約数 30 で丸める)
+    s = Math.max(1, Math.floor(s * dpr * 30) / 30 / dpr);
+    S = s;
+    const root = document.documentElement.style;
+    root.setProperty('--s', S); root.setProperty('--u', S / 2);
+    // #cv は整数倍(K)で持って、表示はぴったりならドットのまま、半端なら少しだけなめらかに縮める
+    const real = S * dpr; K = Math.max(1, Math.min(8, Math.ceil(real - 0.01)));
+    if (cv.width !== C.W * K) { cv.width = C.W * K; cv.height = C.H * K; }
+    cv.style.imageRendering = Math.abs(real - K) < 0.01 ? 'pixelated' : 'auto';
+    ui.width = Math.round(C.W * S * dpr); ui.height = Math.round(C.H * S * dpr); top.width = ui.width; top.height = ui.height;
   }
   window.addEventListener('resize', resize);
 

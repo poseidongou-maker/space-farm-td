@@ -68,7 +68,8 @@
       }
     });
     const p0 = pts(vals, r), p1 = next ? pts(next, r) : null;
-    return `<svg class="radar${opts.cls ? ' ' + opts.cls : ''}" width="${W}" height="${size}" viewBox="${-W / 2} ${-size / 2} ${W} ${size}">${g}` +
+    const z = Math.max(1, ((SF.ui && SF.ui.S) || 2) * 1.15 / 2); // 画面の倍率に合わせて大きくする(文字の倍率 --t と同じ)
+    return `<svg class="radar${opts.cls ? ' ' + opts.cls : ''}" width="${Math.round(W * z)}" height="${Math.round(size * z)}" viewBox="${-W / 2} ${-size / 2} ${W} ${size}">${g}` +
       (p1 ? `<polygon class="pv" data-pts='${JSON.stringify(p1)}' points="${ptsStr(p1, 1)}"/>` : '') +
       `<polygon class="cur" data-pts='${JSON.stringify(p0)}' points="${ptsStr(p0, 0.01)}"/>` +
       p0.map(() => '<circle class="dot" cx="0" cy="0" r="1.8"/>').join('') + lab + '</svg>';

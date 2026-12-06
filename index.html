@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>スペースファーム(プロトタイプ)</title>
+<link rel="stylesheet" href="src/game.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="cv" width="480" height="270"></canvas>
+    <canvas id="ui"></canvas>
+    <div id="hud"></div>
+    <div id="toast"></div>
+    <div id="talk"><span class="who">メモリ</span><span id="talkText"></span></div>
+    <div id="modal" class="hidden"></div>
+  </div>
+  <div id="toolbar">
+    <div id="tools"></div>
+    <div id="sub"></div>
+  </div>
+  <div id="debug" class="hidden"></div>
+</div>
+<script src="src/core.js"></script>
+<script src="data/sprites.js"></script>
+<script src="data/states.js"></script>
+<script src="src/game-config.js"></script>
+<script src="src/game.js"></script>
+<script src="src/game-ui.js"></script>
+</body>
+</html>

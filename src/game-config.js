@@ -1,0 +1,125 @@
+// ゲームの数値設定(DESIGN_SUMMARY.md の仮の数値)。調整はこのファイルだけで行えるようにしている。
+window.SF = window.SF || {};
+SF.CFG = {
+  // ---- 画面と盤面 ----
+  W: 480, H: 270,             // 内部解像度
+  TILE: 16,                   // 1マスのピクセル
+  COLS: 30, ROWS: 14,         // 盤面のマス数
+  TOP: 24,                    // 盤面の上の余白(HUD の分)
+
+  // ---- 地形 ----
+  // 敵の通り道(マス座標の折れ線)。左端から母屋へ。
+  path: [[0, 7], [6, 7], [6, 3], [14, 3], [14, 10], [22, 10], [22, 7], [26, 7]],
+  house: { x: 27, y: 6 },     // 母屋(2x2マス)の左上
+  rocketPad: { x: 28, y: 2 }, // ロケット発射台(1x2マス)の上側
+  cloner: { x: 26, y: 2 },    // 複製機(クローン作成で使う、最初から置いてある)
+  guide: { x: 25.6, y: 5.0 }, // 解説ロボ「メモリ」の浮遊位置
+  water: [[3, 11], [4, 11], [3, 12], [4, 12], [5, 12], [10, 0], [11, 0]], // 池(飾り、何も置けない)
+  // 最初から「ふつう土」になっているマス(家の近く)
+  startPlain: [[23, 4], [24, 4], [23, 5], [24, 5], [25, 8], [25, 9], [26, 9], [24, 12], [25, 12]],
+
+  // ---- 開始状態 ----
+  start: {
+    money: 200,               // お金C(設計は150。1日目にワナまで置けるよう仮に200)
+    power: 10,                // 蓄えた電力
+    water: 0,                 // 浄水
+    fert: 1,                  // 肥料
+    fuel: 10,                 // 燃料
+    houseHp: 20,              // 母屋HP
+    seeds: { turnip: 10, corn: 6, tomato: 0, melon: 0 },
+    unlockedTraps: ['sprinkler', 'scarecrow'], // トラクター砲は報酬で解放
+  },
+
+  // ---- AP と電力 ----
+  apFirst: 6,                 // ロボ1体目のAP
+  apClone: 4,                 // クローン1体ごとのAP
+  robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
+  housePowerCap: 10,          // 母屋だけで貯められる電力
+  wireRange: 4,               // 電源・電柱から電線が届くマス数
+  trapPowerPeriod: 60,        // 夜の電力: この秒数ごとにワナの「夜の電力」を1回分消費(夜はだいたい60秒 → 1晩でほぼ表の値)
+  waterCap: 99,               // 浄水の上限
+
+  // ---- 土 ----
+  soilNames: ['荒れ地', 'ふつう土', '栄養土', '特上土'],
+  soilTiles: ['waste', 'plain', 'rich', 'best'],
+  poorSoilMult: 0.7,          // 好みより悪い土で育てた野菜の売値倍率
+  harvestSoilMin: 1,          // 収穫でやせても、これより下がらない(1=ふつう土)
+
+  // ---- 作物(成長日数 / 売値 / 好む土 / 完熟収穫で取れるタネ) ----
+  crops: {
+    turnip: { name: 'ルナカブ',         days: 1, price: 18,  soil: 1, ripeSeeds: 2 },
+    corn:   { name: 'スターコーン',     days: 2, price: 50,  soil: 1, ripeSeeds: 2 },
+    tomato: { name: 'ネビュラトマト',   days: 3, price: 90,  soil: 2, ripeSeeds: 2 },
+    melon:  { name: 'クリスタルメロン', days: 5, price: 230, soil: 3, ripeSeeds: 1 },
+  },
+
+  // ---- 建物 ----
+  // kind: facility=施設 / trap=ワナ / pole=電柱
+  buildings: {
+    solar:     { name: 'ソーラー発電所', kind: 'facility', cost: 80,  gen: 8, source: true, note: '昼に電力+8' },
+    battery:   { name: '蓄電池',         kind: 'facility', cost: 60,  cap: 20, source: true, note: '電力を20まで貯める' },
+    filter:    { name: '水ろ過装置',     kind: 'facility', cost: 70,  power: 2, water: 8, note: '電力2/日で浄水+8/日' },
+    refinery:  { name: '精製機',         kind: 'facility', cost: 100, note: '野菜→燃料' },
+    generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },
+    pole:      { name: '電柱',           kind: 'pole',     cost: 15,  note: '電線を4マス延ばす' },
+    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, nightPower: 1, fx: 'fx.splash' },
+    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  slow: 0.3, interval: 1.5, range: 2, nightPower: 1, fx: 'fx.spark' },
+    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, splash: 1, interval: 2.0, range: 3, nightPower: 3, fx: 'fx.poison' },
+  },
+  buildMenu: ['solar', 'battery', 'filter', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
+
+  // ---- 資源の売り買い ----
+  fertPrice: 15,              // 肥料の値段(市場で購入)
+  fertPerKills: 5,            // 敵をこの数倒すごとに肥し1
+  refine: { valuePerFuel: 10, maxItems: 5 }, // 売値10Cぶんで燃料1、1回で最大5個
+  clone: { cost: 100, power: 10 },           // クローン作成(翌朝から働く)
+  rocket: {
+    capacity: 20, fuel: 3,    // 積める野菜の数 / 打ち上げ燃料
+    markets: [
+      { id: 'near',    name: '近所市場', days: 1, mult: 1.0 },
+      { id: 'gourmet', name: 'グルメ星', days: 3, mult: 1.6 },
+    ],
+  },
+
+  // ---- 敵 ----
+  enemies: {
+    bug:    { name: 'スペースバッタ', hp: 20,  armor: 0, speed: 1.0, target: 'crop',  reward: 3,   dmg: 1 },
+    beetle: { name: '甲殻ビートル',   hp: 80,  armor: 3, speed: 0.5, target: 'house', reward: 10,  dmg: 3 },
+    crow:   { name: 'メテオカラス',   hp: 15,  armor: 0, speed: 1.5, target: 'crop',  reward: 4,   dmg: 1, fly: true },
+    queen:  { name: '女王イナゴ',     hp: 300, armor: 0, speed: 0.4, target: 'house', reward: 100, dmg: 10, boss: true },
+  },
+  armorMinRatio: 0.5,         // 装甲があっても最低この割合のダメージは通る(仮)
+  hpPerDay: 0.12,             // 敵HP倍率 = 1 + 0.12×(日−1)
+  bossEvery: 7,               // 7日ごとにボス
+  spawnInterval: 1.4,         // 出現間隔(秒)
+  eatTime: 1.5,               // 作物を食べるのにかかる秒数
+  houseHitTime: 1.0,          // 母屋をかじるのにかかる秒数
+  bugSmell: 5,                // バッタが道から作物に寄り道する距離(マス)
+  crowMaxEats: 2,             // カラスが食べる作物の数
+  // 日ごとの敵の数
+  wave(day) {
+    const w = [];
+    const bugs = 2 + Math.ceil(day * 0.7), beetles = day >= 3 ? Math.floor((day - 1) / 2) : 0, crows = day >= 3 ? Math.floor(day / 3) : 0;
+    for (let i = 0; i < bugs; i++) w.push('bug');
+    for (let i = 0; i < beetles; i++) w.splice(Math.min(w.length, 2 + i * 3), 0, 'beetle');
+    for (let i = 0; i < crows; i++) w.splice(Math.min(w.length, 1 + i * 2), 0, 'crow');
+    if (day % this.bossEvery === 0) w.push('queen');
+    return w;
+  },
+
+  // ---- 見張りロボ(夜) ----
+  guard: { dmg: 4, interval: 0.8, reach: 0.9, speed: 2.5, chase: 7 },
+  robotSpeed: 8,              // 昼の移動速度(マス/秒、演出用)
+
+  // ---- シーズン報酬(3択) ----
+  rewards: [
+    { id: 'tomato',  name: 'ネビュラトマトのタネ ×3', desc: '3日で育つ。栄養土が好き。売値90C', kind: 'seed', crop: 'tomato', n: 3 },
+    { id: 'melon',   name: 'クリスタルメロンのタネ ×2', desc: '5日で育つ。特上土が好き。売値230C', kind: 'seed', crop: 'melon', n: 2 },
+    { id: 'tractor', name: '新ワナ: トラクター砲', desc: 'ダメージ20・範囲攻撃・射程3', kind: 'trap', trap: 'tractor' },
+    { id: 'price',   name: '遺物: 宇宙そろばん', desc: '売値 +10%(重ねがけ可)', kind: 'relic', relic: 'price', v: 0.1 },
+    { id: 'ap',      name: '遺物: 早起きのネジ', desc: '毎日 AP +2', kind: 'relic', relic: 'ap', v: 2 },
+    { id: 'range',   name: '遺物: 長い延長コード', desc: 'ワナの射程 +1', kind: 'relic', relic: 'range', v: 1, once: true },
+    { id: 'fert',    name: '肥料ぶくろ', desc: '肥料 +5', kind: 'item', fert: 5 },
+  ],
+  researchPerBoss: 5,         // 研究ポイント = 生き延びた日数 + ボス撃破×5
+};

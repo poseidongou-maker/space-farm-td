@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SpaceFarm 開発ツール — アニメと状態遷移</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="entity">
+<header>
+  <h1>SpaceFarm <span>開発ツール</span></h1>
+  <div id="sprite-warning" class="warn-banner" hidden>⚠ data/sprites.js にスプライトがありません(サムネイルは「?」表示になります)</div>
+  <div class="spacer"></div>
+  <span id="dirty" class="dirty" hidden title="編集内容はまだファイルに書き出されていません">● 未書き出しの変更あり</span>
+  <button id="btn-export" class="primary" title="states.js をダウンロード(data/states.js と差し替える)">⬇ 書き出し</button>
+  <button id="btn-copy" title="states.js の内容をクリップボードにコピー">⧉ コピー</button>
+  <button id="btn-help">? ヘルプ</button>
+</header>
+
+<main>
+  <!-- 左: 一覧と検証 -->
+  <aside id="sidebar">
+    <div class="side-scroll">
+      <h2>エンティティ</h2>
+      <ul id="entity-list" class="list"></ul>
+      <h2>スプライト</h2>
+      <ul id="sprite-list" class="list"></ul>
+    </div>
+    <div id="problems-box">
+      <h2>データの問題 <span id="problem-count" class="badge">-</span></h2>
+      <ul id="problems"></ul>
+    </div>
+  </aside>
+
+  <!-- 中央: 状態遷移図 / スプライト一覧 -->
+  <section id="center">
+    <div class="only-entity center-col">
+      <div class="toolbar">
+        <div class="title"><b id="entity-title"></b> <code id="entity-id"></code></div>
+        <label class="inline">バリアント(* の置き換え先)
+          <select id="sel-variant" class="mono"></select>
+        </label>
+        <div class="spacer"></div>
+        <div class="legend">
+          <span><i class="lg-line"></i>イベント</span>
+          <span><i class="lg-line auto"></i>auto(アニメ終了で自動)</span>
+          <span><i class="lg-box cur"></i>シミュ中</span>
+          <span><i class="lg-box sel"></i>編集中</span>
+        </div>
+        <div class="zoom">
+          <button id="zoom-out" title="縮小">−</button>
+          <span id="zoom-val">100%</span>
+          <button id="zoom-in" title="拡大">+</button>
+          <button id="zoom-fit" title="全体を表示">全体</button>
+          <button id="zoom-100" title="等倍">100%</button>
+        </div>
+      </div>
+      <div id="diagram"></div>
+      <div id="sim">
+        <div class="sim-left">
+          <div class="sim-head">
+            <h2>シミュレーション</h2>
+            <span>現在の状態: <b id="sim-state" class="mono"></b></span>
+            <label class="inline"><input type="checkbox" id="chk-auto" checked> auto 遷移を有効</label>
+            <button id="sim-reset" title="初期状態に戻す">⟲ 初期状態へ</button>
+          </div>
+          <div id="sim-events"></div>
+          <div class="hint">ボタンでイベントを送ると状態が変わり、右のプレビューが切り替わります。図の状態をクリックすると、その状態へ直接移動して編集できます。</div>
+        </div>
+        <div class="sim-right">
+          <h2>イベントログ</h2>
+          <ul id="sim-log"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="only-sprites center-col">
+      <div class="toolbar"><div class="title"><b>スプライト一覧</b> <span class="dim">カードをクリックすると右側でプレビューします</span></div></div>
+      <div id="sprite-grid"></div>
+    </div>
+  </section>
+
+  <!-- 右: プレビューと編集 -->
+  <aside id="right">
+    <div class="panel">
+      <h2>アニメプレビュー <code id="preview-ref" class="ref"></code></h2>
+      <canvas id="preview" width="340" height="272"></canvas>
+      <div id="frame-info" class="frame-info">—</div>
+      <div id="strip"></div>
+      <div class="ctrl-row">
+        <button id="btn-play">⏸ 一時停止</button>
+        <button id="btn-prev" title="前のフレーム(←)">⏮</button>
+        <button id="btn-next" title="次のフレーム(→)">⏭</button>
+        <button id="btn-restart" title="最初から">⟲ 最初から</button>
+      </div>
+      <div class="ctrl-row">
+        <label class="inline"><input type="checkbox" id="chk-fps"> FPS上書き</label>
+        <input type="range" id="rng-fps" min="1" max="30" value="8" disabled>
+        <span id="val-fps" class="val">8</span>
+      </div>
+      <div class="ctrl-row">
+        <span class="lbl">拡大</span>
+        <input type="range" id="rng-zoom" min="1" max="8" value="6">
+        <span id="val-zoom" class="val">6x</span>
+      </div>
+      <div class="ctrl-row">
+        <span class="lbl">背景</span>
+        <span class="seg"><button data-bg="dark">暗</button><button data-bg="light">明</button><button data-bg="checker" class="on">市松</button></span>
+        <label class="inline"><input type="checkbox" id="chk-onion"> オニオンスキン</label>
+        <label class="inline"><input type="checkbox" id="chk-origin"> 原点</label>
+        <label class="inline only-sprites-inline"><input type="checkbox" id="chk-repeat" checked> リピート</label>
+      </div>
+    </div>
+    <div class="panel only-entity" id="editor"></div>
+    <div class="panel only-sprites" id="sprite-info"></div>
+  </aside>
+</main>
+
+<div id="flash" hidden></div>
+
+<div id="help" hidden>
+  <div class="help-box">
+    <button id="help-close" class="close" title="閉じる">✕</button>
+    <h2>使い方</h2>
+    <ol>
+      <li><b>左の一覧</b>からエンティティ(ロボ・作物・敵など)を選ぶと、中央に<b>状態遷移図</b>が出ます。四角が状態、矢印がイベントによる遷移です。<span class="auto-txt">オレンジの点線</span>は <code>auto</code>(1回再生のアニメが終わると自動で送られるイベント)です。「▶ 初期」が最初の状態です。</li>
+      <li>「バリアント」で、アニメ名の <code>*</code> をどのスプライトに置き換えるかを選びます(例: 作物なら turnip / corn …)。</li>
+      <li>図の状態を<b>クリック</b>すると、その状態に移動して右側でアニメを確認・編集できます。</li>
+      <li>下の<b>シミュレーション</b>のボタンでイベントを送ると、状態が切り替わってアニメも変わります。ログに履歴が残ります。</li>
+      <li>右の<b>アニメプレビュー</b>: 再生/一時停止(スペース)、コマ送り(← →)、FPS上書き、拡大1〜8倍、背景、オニオンスキン(前のコマを薄く表示)、原点(足元の基準点)表示。フレーム帯をクリックするとそのコマへ移動します。</li>
+      <li>右下の<b>状態の編集</b>で、アニメの割り当て・メモ・auto・遷移の追加/削除・初期状態・状態名の変更ができます。変更はすぐに図とシミュレーションに反映されます。</li>
+      <li>左下の<b>データの問題</b>(赤)には、存在しないアニメや状態への参照などが表示されます。</li>
+      <li>左の「スプライト」から、すべてのスプライトとアニメを一覧で見られます。</li>
+    </ol>
+    <h2>保存のしかた</h2>
+    <p>編集はブラウザの中だけで行われ、ファイルは自動では変わりません。<b>「⬇ 書き出し」</b>で <code>states.js</code> がダウンロードされるので、プロジェクトの <code>data/states.js</code> と<b>差し替えて</b>ください(「⧉ コピー」でクリップボードにも取れます)。ゲームもツールも同じ <code>data/states.js</code> を読むので、差し替えればゲームにもそのまま反映されます。差し替え後はこのページを再読み込みしてください。</p>
+    <p class="dim">スプライトの絵(<code>data/sprites.js</code>)はこのツールでは編集しません。</p>
+  </div>
+</div>
+
+<script src="../src/core.js"></script>
+<script src="../data/sprites.js"></script>
+<script src="../data/states.js"></script>
+<script src="serialize.js"></script>
+<script src="diagram.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

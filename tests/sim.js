@@ -35,7 +35,17 @@ ok(G.watered(23, 4) && !G.watered(5, 5), '水やりの範囲');
 ok(G.smellRadius(1) === 3.5 && G.smellRadius(30) === C.rules.smellMax, 'においの距離');
 const r1 = G.radar(G.trapStats('sprinkler', 1)), r3 = G.radar(G.trapStats('sprinkler', 3));
 ok(Object.values(r1).every((v) => v >= 0 && v <= 5) && r3.dmg > r1.dmg && r3.rate > r1.rate && r3.range > r1.range, 'レーダーの評価値');
-ok(G.trapStats('tractor', 1).air === false && G.trapStats('sprinkler', 1).air === true, '対空');
+ok(G.trapStats('tractor', 1).antiAir === 0.5 && G.trapStats('sprinkler', 1).antiAir === 1.5 && G.trapStats('tractor', 1).air === true, '対空の倍率');
+ok(Object.keys(r1).length === 8 && ['S', 'A', 'B', 'C'].includes(G.radarRank(r1).rank), 'レーダー8軸とランク');
+console.log('rank', ['sprinkler', 'scarecrow', 'tractor'].map((k) => k + ' Lv1 ' + G.radarRank(G.radar(G.trapStats(k, 1))).rank + ' Lv3 ' + G.radarRank(G.radar(G.trapStats(k, 3))).rank).join(' / '));
+{ // 対空と貫通のダメージ
+  const mk = (kind) => ({ kind, d: C.enemies[kind], fsm: new SF.Fsm('enemy', kind), x: 3, y: 7, hp: 999, maxHp: 999 });
+  const hit = (kind, trap) => { const e = mk(kind); G.hurtEnemy(e, G.trapStats(trap, 1).dmg, { type: trap, x: 3, y: 6, kills: 0, dmgDone: 0 }); return 999 - e.hp; };
+  const k0 = G.kills;
+  ok(hit('crow', 'tractor') === 10 && hit('crow', 'sprinkler') === 8 && hit('bug', 'sprinkler') === 5, '対空: トラクター×0.5 / ジョウロ×1.5 ' + [hit('crow', 'tractor'), hit('crow', 'sprinkler')]);
+  ok(hit('beetle', 'tractor') === 19 && hit('beetle', 'sprinkler') === 3, '貫通: トラクターは装甲を2無視 ' + [hit('beetle', 'tractor'), hit('beetle', 'sprinkler')]);
+  ok(G.kills === k0, 'テストの敵は倒れない');
+}
 console.log('radar sprinkler Lv1', JSON.stringify(r1), 'Lv3', JSON.stringify(r3));
 
 // ---- 右クリックメニューの中身と実行 ----
@@ -94,7 +104,7 @@ for (let n = 0; n < 200000 && G.phase !== 'over'; n++) {
     for (let i = 0; i < 30; i++) frame();
     const dry = G.crops().filter((c) => c.dry).length;
     log.push(`D${G.day} hp${G.houseHp} $${G.money} pw${Math.floor(G.power)}/${G.powerCap()} w${G.water} ap${G.ap}/${G.apMax} rob${G.robots.length} crops${G.crops().length}(dry${dry}) st${G.storage.length} fuel${G.fuel} kills${G.kills} sales${G.totalSales} traps${G.traps().length} lv${G.traps().map((b) => b.lv).join('')} smell${G.smellRadius()} wave${C.wave(G.day).length}`);
-    G.startNight(); G.speed = 4;
+    G.startNight(); G.setSpeed(16);
   } else if (G.phase === 'reward') { log.push('REWARD ' + G.rewardChoices.map((r) => r.name).join(' / ')); G.takeReward(G.rewardChoices[0]); }
   const hp0 = G.houseHp, en0 = G.enemies.slice();
   frame();
@@ -103,4 +113,45 @@ for (let n = 0; n < 200000 && G.phase !== 'over'; n++) {
 console.log(log.join('\n'));
 console.log('trap kills', G.traps().map((b) => b.type + ':' + b.kills).join(' '), 'upgrades', upgrades, 'fx', JSON.stringify(SF.fx.counts()));
 console.log('end phase', G.phase, G.result, 'errors', SF.errors);
+
+// ---- 道ばたの肥えた土: 敵が倒れた近くの畑が良くなる ----
+{
+  G.newRun(7);
+  const tl = G.tile(5, 6); tl.soil = 1; // 道 (5,7) のとなり
+  const far = G.tile(5, 4); far.soil = 1; // 2マス離れている → 変わらない
+  const waste = G.tile(4, 6); // 荒れ地 → 変わらない
+  const killAt = (x, y) => { const e = { kind: 'bug', d: C.enemies.bug, fsm: new SF.Fsm('enemy', 'bug'), x, y, hp: 1, maxHp: 1 }; G.enemies.push(e); G.hurtEnemy(e, 99); };
+  for (let i = 0; i < C.rules.fertileDeaths - 1; i++) killAt(5.5, 7.5);
+  ok(tl.soil === 1 && tl.fertile === C.rules.fertileDeaths - 1, '肥えた土: まだ');
+  killAt(5.4, 7.6);
+  ok(tl.soil === 2 && far.soil === 1 && waste.soil === 0 && G.told.fertile, '肥えた土: ' + C.rules.fertileDeaths + '体でふつう土→栄養土 (' + tl.soil + ',' + far.soil + ',' + waste.soil + ')');
+  for (let i = 0; i < C.rules.fertileDeaths * 3; i++) killAt(5.5, 7.5);
+  ok(tl.soil === 3, '肥えた土: 特上土まで');
+  console.log('fertile ok: soil', tl.soil, 'explained', !!G.told.fertile);
+}
+
+// ---- 夜の速度: 同じシードなら 1倍 と 16倍 で同じ結果になる ----
+function nightRun(speed, seed, fps) {
+  G.newRun(seed); G.day = 6; G.money += 600; G.ap += 30; G.unlocked.push('tractor');
+  A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('build', 20, 4, 'battery'); G.power = 30;
+  for (const [x, y] of [[23, 4], [24, 4], [23, 5], [24, 5], [25, 8], [25, 9]]) A('plant', x, y, 'turnip');
+  A('build', 21, 8, 'sprinkler'); A('build', 15, 6, 'sprinkler'); A('build', 18, 5, 'pole'); A('build', 16, 8, 'tractor'); A('build', 18, 9, 'scarecrow'); A('build', 23, 8, 'sprinkler');
+  for (let i = 0; i < 60; i++) frame();
+  G.startNight(); G.setSpeed(speed);
+  const step = 1000 / (fps || 60);
+  let frames = 0;
+  while (G.phase === 'night' && frames < 200000) { t += step; sb._raf(t); frames++; }
+  return { frames, phase: G.phase, day: G.day, hp: G.houseHp, kills: G.kills, money: G.money, fert: G.fert, power: Math.round(G.power * 1000) / 1000,
+    traps: G.traps().map((b) => b.type + ':' + b.kills + '/' + b.shots + '/' + Math.round(b.dmgDone)).join(' '),
+    crops: G.crops().map((c) => c.fsm.state).join(','), soil: G.tiles.map((r) => r.map((q) => q.soil).join('')).join('') };
+}
+{
+  const a = nightRun(1, 12345), b = nightRun(16, 12345), c = nightRun(8, 12345, 20), d = nightRun(4, 12345, 144);
+  console.log('night 1x  frames', a.frames, JSON.stringify(Object.assign({}, a, { soil: undefined })));
+  console.log('night 16x frames', b.frames, 'night 8x@20fps frames', c.frames, 'night 4x@144fps frames', d.frames);
+  for (const k of ['phase', 'day', 'hp', 'kills', 'money', 'fert', 'traps', 'crops', 'soil']) for (const [n, o] of [['16x', b], ['8x@20fps', c], ['4x@144fps', d]]) ok(a[k] === o[k], `速度の決定性 ${k}: 1x=${a[k]} ${n}=${o[k]}`);
+  for (const [n, o] of [['16x', b], ['8x@20fps', c], ['4x@144fps', d]]) ok(Math.abs(a.power - o.power) < 0.01, `速度の決定性 power ${n}`);
+  ok(a.kills > 5 && b.frames * 10 < a.frames, '16倍は1倍より10倍以上速く終わる');
+  ok(SF.errors.length === 0, 'エラーなし');
+}
 if (SF.errors.length) process.exitCode = 1;

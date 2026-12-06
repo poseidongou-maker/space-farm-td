@@ -222,11 +222,32 @@
     FX.drawParts(ctx);
     FX.drawGrade(ctx);
     FX.drawLights(ctx, clock);
+    FX.drawAmbient(ctx, clock);
+    FX.drawAlert(ctx, clock);
     ctx.restore();
   }
   function shadow(x, y, w) { ctx.fillStyle = '#00000040'; ctx.fillRect(Math.round(x - w / 2), Math.round(y) - 1, w, 2); ctx.fillRect(Math.round(x - w / 2) + 1, Math.round(y), w - 2, 1); }
+  // 建物: 置いた直後(ロボが着く前)は設計図の影、着いたら上から落ちてきて弾む
   function drawBuilding(b) {
     const x = px(b.x + 0.5), y = py(b.y + 0.5);
+    if (b.pending) {
+      ctx.globalAlpha = 0.35 + 0.15 * Math.sin(clock * 6);
+      ctx.fillStyle = '#80f0ff'; ctx.fillRect(x - 6, y - 1, 12, 1);
+      ctx.strokeStyle = '#80f0ff'; ctx.setLineDash && ctx.setLineDash([2, 2]); ctx.strokeRect(x - 6.5, y - 13.5, 13, 13); ctx.setLineDash && ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const dp = FX.dropPose(b);
+    if (dp) {
+      shadow(x, y, Math.max(3, Math.round(10 + dp.dy / 5)));
+      ctx.save(); ctx.translate(x, y + Math.round(dp.dy)); ctx.scale(dp.sx, dp.sy); ctx.translate(-x, -y);
+      drawBuildingBody(b, x, y);
+      ctx.restore();
+      return;
+    }
+    drawBuildingBody(b, x, y);
+  }
+  function drawBuildingBody(b, x, y) {
     if (b.type === 'pole') { if (!spr(b.connected ? 'pole.on' : 'pole.off', x, y) && !spr('pole.on', x, y)) fallback('pole', 'on', clock, x, y); return; }
     if (b.type === 'pipe') {
       if (spr(b.connected ? 'pipe.on' : 'pipe.off', x, y) || spr('pipe.on', x, y)) return;
@@ -267,11 +288,20 @@
     const x = px(C.rocketPad.x + 0.5), y = py(C.rocketPad.y + 1.5);
     ctx.fillStyle = '#40384a'; ctx.fillRect(C.rocketPad.x * T + 2, y - 2, 12, 3);
     const o = FX.rocketOffset();
-    if (!FX.rocket) { drawFsm(G.rocket.fsm, x, y); return; }
-    if (o.hide) return;
-    const ry = y + Math.round(o.dy), rx = x + (o.shakeX || 0);
-    if (o.flame) { const f = 3 + Math.floor(Math.random() * 4); ctx.fillStyle = '#ffd040'; ctx.fillRect(rx - 2, ry, 4, f); ctx.fillStyle = '#ff6020'; ctx.fillRect(rx - 1, ry + f, 2, 3); ctx.fillStyle = '#ffffffc0'; ctx.fillRect(rx - 1, ry, 2, 2); }
-    if (!spr('rocket.idle', rx, ry)) fallback('rocket', 'idle', clock, rx, ry);
+    if (!FX.rocket) { if (!o.hide) drawFsm(G.rocket.fsm, x, y); return; }
+    // 飛んでいる間は HUD より上のキャンバスに描く(drawRocketTop)
+  }
+  // 飛んでいるロケット(高解像度のいちばん上のキャンバス。HUD の帯の上を通って画面の外へ)
+  function drawRocketTop() {
+    if (!FX.rocket) return;
+    const o = FX.rocketOffset(); if (o.hide) return;
+    const off = FX.offset();
+    const rx = (px(C.rocketPad.x + 0.5) + (o.shakeX || 0) + off.x) * S, ry = (py(C.rocketPad.y + 1.5) + Math.round(o.dy) + off.y) * S;
+    if (ry < -40 * S) return;
+    tctx.imageSmoothingEnabled = false;
+    if (o.flame) { const f = (3 + Math.floor(Math.random() * 4)) * S; tctx.fillStyle = '#ffd040'; tctx.fillRect(rx - 2 * S, ry, 4 * S, f); tctx.fillStyle = '#ff6020'; tctx.fillRect(rx - S, ry + f, 2 * S, 3 * S); tctx.fillStyle = '#ffffffc0'; tctx.fillRect(rx - S, ry, 2 * S, 2 * S); }
+    if (SF.getAnim('rocket.idle')) SF.drawSprite(tctx, 'rocket.idle', clock, rx, ry, S);
+    else { tctx.fillStyle = FB.rocket; tctx.fillRect(rx - 4 * S, ry - 26 * S, 8 * S, 26 * S); tctx.fillStyle = '#ff6060'; tctx.fillRect(rx - 2 * S, ry - 30 * S, 4 * S, 4 * S); }
   }
   // メモリ(ふわふわ浮く + しゃべっている時は吹き出し)
   function drawGuide() {
@@ -295,12 +325,16 @@
     uctx.save(); uctx.translate(off.x * S, off.y * S);
     uctx.textAlign = 'center'; uctx.textBaseline = 'bottom'; uctx.lineJoin = 'round';
     for (const f of G.floats) {
-      const k = f.t / 1.2, pop = 1 + 0.6 * Math.max(0, 1 - f.t / 0.12), rise = (1 - Math.pow(1 - Math.min(1, f.t / 0.8), 2)) * 14;
+      const k = f.t / 1.2, rise = (1 - Math.pow(1 - Math.min(1, f.t / 0.8), 2)) * (f.pop ? 8 : 14);
+      // 「ポン!」は小さく出てから大きく弾んで縮む
+      const pop = f.pop ? (f.t < 0.1 ? 0.4 + f.t / 0.1 * 1.0 : 1.4 - Math.min(0.4, (f.t - 0.1) * 2.5)) : 1 + 0.6 * Math.max(0, 1 - f.t / 0.12);
       uctx.globalAlpha = Math.max(0, Math.min(1, (1 - k) * 2.2));
-      uctx.font = `bold ${Math.round((f.big ? 7.5 : 5.5) * S * pop)}px sans-serif`;
+      uctx.font = `bold ${Math.round((f.big ? 7.5 : f.pop ? 6.2 : 5.5) * S * pop)}px "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif`;
       const X = f.x * T * S, Y = (C.TOP + f.y * T - rise) * S;
-      uctx.lineWidth = Math.max(2, S * 1.6); uctx.strokeStyle = '#1a0d22'; uctx.strokeText(f.text, X, Y);
-      uctx.fillStyle = f.color; uctx.fillText(f.text, X, Y);
+      uctx.save(); uctx.translate(X, Y); if (f.pop) uctx.rotate(Math.sin(f.t * 30) * Math.max(0, 0.25 - f.t) * 0.8);
+      uctx.lineWidth = Math.max(2, S * 1.6); uctx.strokeStyle = '#1a0d22'; uctx.strokeText(f.text, 0, 0);
+      uctx.fillStyle = f.color; uctx.fillText(f.text, 0, 0);
+      uctx.restore();
     }
     uctx.globalAlpha = 1;
     if (showFsm) {
@@ -322,7 +356,9 @@
     }
     uctx.restore();
     tctx.clearRect(0, 0, top.width, top.height);
+    drawRocketTop();
     FX.drawCoins(tctx, S);
+    FX.drawBanners(tctx, S, clock);
   }
 
   // ---------- HUD ----------
@@ -344,7 +380,7 @@
     `<div class="chip" data-k="storage" title="倉庫の野菜">${I('storage')}<span class="lbl">倉庫</span><b class="v">0</b></div>` +
     `<div class="chip" data-k="rocket">${I('rocket')}<span class="lbl v2"></span></div>` +
     `<div class="chip" data-k="kills">${I('kill')}<span class="lbl">撃破</span><b class="v">0</b></div>` +
-    `<div class="chip night hidden" data-k="night">${I('night')}<span class="lbl v2"></span></div>` +
+    `<div class="chip night hidden" data-k="night">${I('night')}<span class="lbl v2"></span><b class="spd"></b></div>` +
     `</div>`;
   const chips = {};
   hudEl.querySelectorAll('.chip').forEach((c) => (chips[c.getAttribute('data-k')] = c));
@@ -402,7 +438,11 @@
     chips.rocket.querySelector('.v2').textContent = rk;
     setChip('kills', G.kills, { nopop: G.phase !== 'night' });
     chips.night.classList.toggle('hidden', G.phase !== 'night');
-    if (G.phase === 'night') chips.night.querySelector('.v2').textContent = `残りの敵 ${G.spawnQueue.length + G.liveEnemies().length}  速度 x${G.speed}`;
+    if (G.phase === 'night') {
+      chips.night.querySelector('.v2').textContent = `残りの敵 ${G.spawnQueue.length + G.liveEnemies().length}`;
+      const sp = chips.night.querySelector('.spd'), st = (G.speed > 1 ? '▶▶ ' : '▶ ') + G.speed + '倍';
+      if (sp.textContent !== st) { sp.textContent = st; sp.className = 'spd s' + G.speed; }
+    }
     // トースト
     const toast = $('toast');
     if (G.toastT > 0) {
@@ -485,8 +525,8 @@
     const sub = $('sub'); sub.innerHTML = '';
     if (G.phase === 'night') {
       sub.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: '夜の速度' }));
-      for (const sp of [1, 2, 4]) btn(sub, 'x' + sp + `<kbd>${sp}</kbd>`, () => { G.speed = sp; lastBar = ''; }, false, G.speed === sp);
-      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: '敵は左端から道を通って母屋へ。ワナをクリック/右クリックで情報と優先ターゲット。' }));
+      C.nightSpeeds.forEach((sp, i) => { btn(sub, `<b>${sp}倍</b><kbd>${i + 1}</kbd>`, () => { G.setSpeed(sp); lastBar = ''; }, false, G.speed === sp).classList.add('spd'); });
+      sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'キー 1〜4 で速度。ワナをクリック/右クリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
       for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${c.name}<b class="n">×${G.seeds[k]}</b><small>${c.days}日・${c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k); }
     } else if (tool === 'build') {
@@ -543,6 +583,8 @@
         <p class="dim">作業ロボ「タガヤ1号」と解説ロボ「メモリ」の宇宙農場プロトタイプ</p><button class="big start">はじめる</button>
         <p class="keys"><kbd>右クリック</kbd> できること一覧 <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>B</kbd> 道具 <kbd>N</kbd> 夜にする <kbd>M</kbd> 音 <kbd>F1</kbd> デバッグ</p>`, 'title');
       onClick('.start', () => { modal(null); G.newRun(); lastBar = ''; });
+    } else if (G.phase === 'reward' && G.rewardT > 0) {
+      modal(null); // 「シーズンクリア」のバナーを見せてから
     } else if (G.phase === 'reward') {
       modal(`<h2>シーズン${G.season()} クリア!報酬をひとつ選ぶメモ</h2><div class="cards">` +
         G.rewardChoices.map((r) => `<button class="card rw"><b>${r.name}</b>${r.desc}</button>`).join('') + '</div>', 'reward' + G.day);
@@ -623,7 +665,7 @@
     const k = e.key.toUpperCase();
     const t = TOOLS.find((x) => x[2] === k); if (t && G.phase === 'day') setTool(tool === t[0] ? null : t[0]);
     if (k === 'N' && G.phase === 'day') cmd('night');
-    if (G.phase === 'night' && '124'.includes(e.key)) { G.speed = +e.key; lastBar = ''; }
+    if (G.phase === 'night' && /^[1-4]$/.test(e.key)) { G.setSpeed(C.nightSpeeds[+e.key - 1]); lastBar = ''; }
   });
   const db = document.createElement('button'); db.id = 'dbgBtn'; db.textContent = 'デバッグ'; db.onclick = toggleDebug; document.body.append(db);
 
@@ -655,7 +697,7 @@
     const dt = fixedStep || Math.min(0.1, (now - last) / 1000); last = now; clock += dt;
     try {
       G.update(dt);
-      FX.update(dt, Math.min(0.1, dt) * (G.phase === 'night' ? G.speed : 1));
+      FX.update(dt, Math.min(0.1, dt) * (G.phase === 'night' ? Math.min(2, G.speed) * FX.timeScale() : 1));
       talkTick(dt);
       render(); renderUi(); hud(); talk(); toolbar(); modals(); bgm();
       MN.tip(dt, hover, mouse); MN.updateInfo();
@@ -668,14 +710,14 @@
   // ---------- 自動テスト(?auto=day / night / boss / over / full) ----------
   // 例: index.html?auto=night&debug=1 → 建設・耕す・タネまき → 夜(4倍速)
   function autoPlay(mode) {
-    G.newRun();
+    G.newRun(Q.has('seed') ? +Q.get('seed') : undefined);
     const A = G.act;
     A('build', 22, 5, 'solar'); A('build', 21, 6, 'filter'); A('till', 23, 6); A('plant', 23, 4, 'turnip'); A('plant', 24, 4, 'turnip'); A('plant', 23, 6, 'corn');
     if (mode === 'day') { G.money += 200; G.ap += 6; A('build', 21, 8, 'sprinkler'); A('build', 18, 5, 'pole'); A('build', 15, 6, 'sprinkler'); A('build', 18, 9, 'scarecrow'); A('build', 20, 9, 'pipe'); A('upgrade', 21, 8); return; }
     G.money += 300;
     G.ap += 8;
     A('build', 21, 8, 'sprinkler'); A('build', 23, 8, 'sprinkler'); A('build', 18, 9, 'scarecrow'); A('build', 18, 5, 'pole'); A('build', 15, 6, 'sprinkler'); A('build', 15, 2, 'sprinkler');
-    if (mode === 'night') { G.unlocked.push('tractor'); G.money += 300; A('build', 16, 8, 'tractor'); A('upgrade', 21, 8); G.startNight(); G.speed = 2; return; }
+    if (mode === 'night') { G.unlocked.push('tractor'); G.money += 300; A('build', 16, 8, 'tractor'); A('upgrade', 21, 8); G.startNight(); G.setSpeed(Q.has('speed') ? +Q.get('speed') : 4); return; }
     if (mode === 'reward') { G.day = 7; G.bosses = 1; G.phase = 'reward'; G.rewardChoices = G.rollRewards(); return; }
     if (mode === 'over') { G.day = 9; G.bosses = 1; G.totalSales = 640; G.kills = 57; G.gameOver(); return; }
     // 複数日を自動で進める
@@ -686,7 +728,7 @@
         if (G.storage.length >= 3 && G.rocket.fsm.state === 'idle') G.launch('near');
         if (mode === 'boss' && G.day < 7) { G.day = 7; }
         if (mode === 'over') G.houseHp = 2;
-        G.startNight(); G.speed = 4;
+        G.startNight(); G.setSpeed(Q.has('speed') ? +Q.get('speed') : 4);
       } else if (G.phase === 'reward') { if (mode !== 'boss') G.takeReward(G.rewardChoices[0]); else clearInterval(iv); }
       else if (G.phase === 'over') clearInterval(iv);
     }, 400);

@@ -63,10 +63,11 @@ SF.CFG = {
     generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },
     pole:      { name: '電柱',           kind: 'pole',     cost: 15,  note: '電線を4マス延ばす' },
     pipe:      { name: 'パイプ',         kind: 'pipe',     cost: 10,  note: '水やりの届く範囲を4マス延ばす' },
-    // ---- ワナ(TRAP_STATS.md)。air=対空(カラスに当たるか)、proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
-    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, air: true,  proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスにも当たる' },
-    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  interval: 1.5, range: 2, splash: 0, slow: 0.3, nightPower: 1, air: true,  proj: 'pulse', slowTime: 1.8, fx: 'fx.shock', note: '光で周りの敵をまとめて遅くする(ダメージなし)' },
-    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, interval: 2.0, range: 3, splash: 1, slow: 0,   nightPower: 3, air: false, proj: 'shell', projTime: 0.6, fx: 'fx.poison', note: '砲弾で範囲攻撃。空のカラスには当たらない' },
+    // ---- ワナ(TRAP_STATS.md)。proj=弾の種類(演出)、slowTime=減速が続く秒数 ----
+    //   antiAir = 飛ぶ敵(カラス)へのダメージ倍率(0 なら空に当たらない)、pierce = 無視できる装甲の量(貫通)
+    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, splash: 0, slow: 0,   nightPower: 1, antiAir: 1.5, pierce: 0, proj: 'drop',  projTime: 0.35, fx: 'fx.splash', note: '水鉄砲で1体ずつ攻撃。カラスに強い(対空×1.5)' },
+    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  interval: 1.5, range: 2, splash: 0, slow: 0.3, nightPower: 1, antiAir: 1,   pierce: 0, proj: 'pulse', slowTime: 1.8, fx: 'fx.shock', note: '光で周りの敵をまとめて遅くする(ダメージなし)' },
+    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, interval: 2.0, range: 3, splash: 1, slow: 0,   nightPower: 3, antiAir: 0.5, pierce: 2, proj: 'shell', projTime: 0.6, fx: 'fx.poison', note: '砲弾で範囲攻撃。装甲を2つらぬく。空には弱い(対空×0.5)' },
   },
   // ワナの強化(Lv1〜3)。costMul=建設費に対する強化費、dmg/rate=倍率、range/slow/splash=足し算
   trapLevels: [
@@ -76,7 +77,9 @@ SF.CFG = {
   ],
   demolishRefund: 0.5,        // 撤去したときに戻るお金(建設費+強化費の割合)
   // レーダーチャートの評価値(0〜5)の計算に使う「5点満点の実数値」
-  radarMax: { dmg: 25, rate: 2, range: 4, area: 1.5, slow: 0.5, power: 5 }, // power: この消費で省エネ0点
+  radarMax: { dmg: 25, rate: 2, range: 4, area: 1.5, slow: 0.5, air: 1.5, pierce: 3, power: 5 }, // power: この消費で省電力0点
+  // 総合ランク: 8軸の平均がこの値以上なら S / A / B、それ未満は C
+  radarRank: [['S', 3.0], ['A', 2.5], ['B', 1.8]],
   priorities: [['first', '先頭'], ['strong', '最強'], ['near', '最寄り']], // ワナの優先ターゲット
   defaultPriority: 'first',
 
@@ -89,7 +92,17 @@ SF.CFG = {
     pipeLink: 4,              // パイプどうし・ろ過装置とパイプがつながる距離
     farDist: 5,               // 母屋からこのマス数(縦横の合計)より遠い場所の作業は
     farExtraAp: 1,            //   AP がこれだけ多くかかる
+    // 道ばたの肥えた土: 敵が倒れた場所から fertileRadius マス以内の「ふつう土・栄養土」は、
+    // fertileDeaths 体ぶん倒れるごとに土が1段階よくなる(特上土まで)。道ばたの畑は危ないけど、そのぶん肥える。
+    fertileRadius: 1,
+    fertileDeaths: 3,
   },
+
+  // ---- 夜の速度 ----
+  nightSpeeds: [1, 4, 8, 16],           // 夜の速度ボタン(キー 1 2 3 4)
+  nightTempo: [1.0, 1.15, 1.25, 1.35],  // 速度ごとの BGM のテンポ倍率(SF.audio.setTempo)
+  simStep: 1 / 60,                      // シミュレーションの固定ステップ(秒)。何倍速でも同じ結果になるように
+  maxStepsPerFrame: 160,                // 1フレームで回すステップの上限(重い時はそれ以上を捨てる)
 
   // ---- 演出 ----
   juice: {
@@ -97,6 +110,9 @@ SF.CFG = {
     shakeHouse: 3,
     shakeBoss: 5,
     typeSpeed: 40,            // メモリのセリフの文字送り(文字/秒)
+    bossSlowMo: 1.1,          // 女王イナゴを倒した時のスローモーション(実時間の秒)
+    slowMoScale: 0.3,         //   その間の時間の速さ
+    rewardDelay: 2.4,         // シーズンクリアのバナーを見せてから報酬を出すまでの秒数
   },
   buildMenu: ['solar', 'battery', 'filter', 'pipe', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
 

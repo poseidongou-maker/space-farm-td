@@ -10,6 +10,12 @@
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
   let parts = [];      // 盤面の粒子(ピクセル座標)
+  let amb = [];        // 環境の粒子(昼は花粉、夜はホタル)。夜の暗さの上に描く
+  let banners = [];    // 画面中央の大きな文字 { text, sub, col, t, life, warn }
+  let budget = 9999;   // 1フレームに出せる粒子の数(夜を速くした時に増えすぎないように)
+  let ambT = 0, killTextT = 0;
+  FX.slowT = 0;        // スローモーション(実時間の残り秒)
+  FX.warnT = 0;        // ボス出現の赤い点滅(実時間の残り秒)
   let coins = [];      // HUD へ飛ぶコイン(画面の座標)
   let shakeA = 0, shakeT = 0;
   FX.sky = 0;          // 0=昼 0.35=夕方 1=夜
@@ -18,7 +24,7 @@
   for (let i = 0; i < 60; i++) stars.push({ x: Math.random() * C.W, y: Math.random() * (C.TOP - 2), p: Math.random() * 6, b: Math.random() });
 
   // ---------- 粒子 ----------
-  function part(o) { parts.push(Object.assign({ vx: 0, vy: 0, g: 0, t: 0, life: 0.6, size: 1, col: '#fff', drag: 0, add: false, kind: 'px' }, o)); }
+  function part(o) { if (budget <= 0 && !o.keep) return; budget--; parts.push(Object.assign({ vx: 0, vy: 0, g: 0, t: 0, life: 0.6, size: 1, col: '#fff', drag: 0, add: false, kind: 'px' }, o)); }
   function burst(x, y, n, cols, o) {
     for (let i = 0; i < n; i++) {
       const a = rand(o.a0 != null ? o.a0 : 0, o.a1 != null ? o.a1 : Math.PI * 2), sp = rand(o.s0 || 10, o.s1 || 40);
@@ -31,6 +37,15 @@
     part(Object.assign({ kind: 'sprite', ref, x, y, life: 2 }, o || {}));
     return true;
   }
+  // 画面中央のバナー。新しいものが来たら古いものは早めに消す
+  function banner(text, sub, col, life, o) {
+    for (const b of banners) b.t = Math.max(b.t, b.life - 0.3);
+    banners.push(Object.assign({ text, sub: sub || '', col: col || '#ffd27a', t: 0, life: life || 2.2 }, o || {}));
+  }
+  FX.banner = banner;
+  FX.banners = () => banners;
+  // 女王イナゴを倒した時などのスローモーション(ゲームの時間の進み方。G.update が使う)
+  FX.timeScale = () => (FX.slowT > 0 ? J.slowMoScale : 1);
   FX.shake = function (a, dur) { shakeA = Math.max(shakeA, a); shakeT = Math.max(shakeT, dur || 0.3); };
   FX.offset = function () {
     if (shakeT <= 0) return { x: 0, y: 0 };
@@ -45,7 +60,21 @@
   // ---------- ゲームのイベント → 演出 ----------
   G.on(function (type, d) {
     switch (type) {
-      case 'newRun': parts = []; coins = []; FX.rocket = null; break;
+      case 'newRun': parts = []; coins = []; amb = []; banners = []; FX.rocket = null; FX.slowT = 0; FX.warnT = 0; morningBanner(); break;
+      case 'morning': if (!d.first) morningBanner(); break;
+      case 'night': {
+        const boss = G.bossAlive;
+        banner('夜がくる', boss ? '女王イナゴの気配…!' : G.day + '日目の夜 ・ 敵 ' + G.spawnQueue.length + '匹', boss ? '#ff7090' : '#a8b8ff', 2.2);
+        break;
+      }
+      case 'seasonClear': banner('シーズンクリア', 'シーズン' + d.season + ' 女王イナゴを倒したメモ!', '#ffe060', J.rewardDelay, { gold: true }); break;
+      case 'fertile': {
+        const x = px(d.x + 0.5), y = py(d.y + 0.5);
+        burst(x, y - 3, 10, ['#b0ff80', '#ffe080', '#8a5a3a', '#d0a070'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 10, s1: 30, extra: { g: 40, keep: true } });
+        part({ kind: 'ring', x, y: y - 4, col: '#c8ff80', life: 0.5, size: 9, add: true, keep: true });
+        G.floatText('土+1', d.x + 0.5, d.y - 0.2, '#c8ff80');
+        break;
+      }
       case 'work': {
         const x = px(d.x + 0.5), y = py(d.y + 0.5);
         if (d.tool === 'till') { burst(x, y - 2, 14, ['#8a5a3a', '#6e4630', '#a5764e', '#c09068'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 20, s1: 55, extra: { g: 160 } }); spriteFx('fx.dust', x, y); }
@@ -56,8 +85,9 @@
           if (!spriteFx('fx.harvest_pop', x, y)) part({ kind: 'ring', x, y: y - 6, col: '#fff3a0', life: 0.35, size: 10, add: true });
           if (d.ripe) burst(x, y - 8, 8, ['#ffe070', '#fff'], { s0: 10, s1: 30, extra: { add: true, g: -20 } });
         } else if (d.tool === 'build') {
-          if (!spriteFx('fx.dust', x, y)) burst(x, y, 12, ['#c8b8d8', '#a898b8', '#e8dcf0'], { a0: Math.PI, a1: Math.PI * 2, s0: 15, s1: 35, extra: { drag: 3, life: 0.6 } });
-          burst(x, y - 4, 6, ['#ffffff', '#ffe080'], { s0: 20, s1: 40, extra: { add: true } });
+          // 上から落ちてきて弾む(着地で砂ぼこり → FX.update)
+          const b = d.b || (G.tile(d.x, d.y) && G.tile(d.x, d.y).b);
+          if (b) { b.dropT = 0; b.dropDust = true; }
         } else if (d.tool === 'demolish') {
           spriteFx('fx.smoke', x, y);
           burst(x, y - 4, 16, ['#6a6070', '#8a8090', '#5a4a3a', '#a09080'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 25, s1: 60, extra: { g: 150 } });
@@ -88,7 +118,16 @@
       }
       case 'kill': {
         const e = d.e, x = px(e.x), y = py(e.y) - 5;
-        if (e.kind === 'queen') { if (!spriteFx('fx_big.boss_die', x, y + 10)) bigBoom(x, y, 2); FX.shake(J.shakeBoss, 0.8); }
+        if (e.kind === 'queen') {
+          if (!spriteFx('fx_big.boss_die', x, y + 10)) bigBoom(x, y, 2); FX.shake(J.shakeBoss, 0.8);
+          FX.slowT = J.bossSlowMo; FX.flashT = 0.25;
+          banner('女王イナゴ 撃破!', 'やったメモーー!', '#ffe060', 1.8);
+        } else if (clockNow - killTextT > (G.speed >= 8 ? 0.12 : 0.03)) {
+          // 「ポン!」「キュー」
+          killTextT = clockNow;
+          G.floatText(pick(['ポン!', 'キュー', 'ペチッ', 'ぷしゅ', 'ポン!']), e.x + 0.35, e.y - 0.2, pick(['#ffffff', '#fff6b0', '#d0f0ff']), false);
+          const f = G.floats[G.floats.length - 1]; if (f) f.pop = true;
+        }
         else if (!spriteFx('fx.smoke', x, y + 5)) burst(x, y, 8, ['#d0c0e0', '#a090b0'], { s0: 5, s1: 20, extra: { g: -20, life: 0.6, size: 2, drag: 2 } });
         burst(x, y, 6, ['#7cd04a', '#5a9a30', '#c0ff80'], { a0: Math.PI * 1.1, a1: Math.PI * 1.9, s0: 20, s1: 50, extra: { g: 160 } });
         FX.coinsTo(e.x, e.y, Math.min(8, Math.max(1, Math.round(d.reward / 3))), 0.15);
@@ -96,12 +135,16 @@
       }
       case 'explode': { const x = px(d.x), y = py(d.y) - 4; if (!spriteFx('fx_big.explosion', x, y + 12)) bigBoom(x, y, d.r); FX.shake(J.shakeExplosion, 0.25); break; }
       case 'houseHit': FX.shake(J.shakeHouse, 0.35); burst(px(C.house.x + 1), py(C.house.y + 0.5), 10, ['#ff6040', '#ffb070', '#806050'], { a0: Math.PI, a1: Math.PI * 2, s0: 20, s1: 50, extra: { g: 140 } }); break;
-      case 'boss': FX.shake(J.shakeBoss, 1.0); break;
+      case 'boss': FX.shake(J.shakeBoss, 1.0); FX.warnT = 2.8; banner('WARNING!!', '女王イナゴ 出現', '#ff3050', 2.8, { warn: true }); break;
       case 'eaten': burst(px(d.c.x + 0.5), py(d.c.y + 0.5) - 4, 8, ['#5ad040', '#8a6a40'], { s0: 10, s1: 30, extra: { g: 100 } }); break;
       case 'rocketLaunch': FX.rocket = { mode: 'up', t: 0 }; break;
       case 'rocketLand': FX.rocket = { mode: 'down', t: 0, amount: d.amount || 0 }; break;
     }
   });
+  function morningBanner() {
+    if (G.phase !== 'day' && G.phase !== 'title') return;
+    banner(G.day + '日目の朝', G.isBossDay() ? '今夜は女王イナゴが来るかも…' : 'シーズン' + G.season() + ' ・ 今日も畑をがんばるメモ', '#ffd27a', 2.0);
+  }
   function bigBoom(x, y, r) {
     const n = Math.round(14 * (r || 1));
     burst(x, y, n, ['#fff6a0', '#ffb040', '#ff6020', '#ffffff'], { s0: 20, s1: 70 * (r || 1), extra: { add: true, drag: 3, life: 0.45, size: 2 } });
@@ -111,7 +154,39 @@
 
   // ---------- 毎フレーム ----------
   const easeOut = (p) => 1 - Math.pow(1 - p, 3);
+  let clockNow = 0;
   FX.update = function (dt, gdt) {
+    clockNow += dt;
+    budget = G.phase !== 'night' || G.speed <= 1 ? 400 : G.speed <= 4 ? 120 : G.speed <= 8 ? 70 : 45;
+    if (FX.slowT > 0) FX.slowT -= dt;
+    if (FX.warnT > 0) FX.warnT -= dt;
+    if (FX.flashT > 0) FX.flashT -= dt;
+    for (const b of banners) b.t += dt;
+    banners = banners.filter((b) => b.t < b.life);
+    // 建物が落ちてくる(着地で砂ぼこり)
+    for (const b of G.buildings()) if (b.dropT != null && b.dropT < DROP) {
+      const before = b.dropT; b.dropT += dt;
+      if (before < DROP_FALL && b.dropT >= DROP_FALL && b.dropDust) {
+        const x = px(b.x + 0.5), y = py(b.y + 0.5);
+        if (!spriteFx('fx.dust', x, y, { keep: true })) burst(x, y, 12, ['#c8b8d8', '#a898b8', '#e8dcf0', '#d8c0a8'], { a0: Math.PI * 0.95, a1: Math.PI * 2.05, s0: 18, s1: 45, extra: { drag: 3, life: 0.6, size: 2, keep: true } });
+        burst(x, y - 4, 5, ['#ffffff', '#ffe080'], { s0: 20, s1: 40, extra: { add: true, keep: true } });
+        FX.shake(1, 0.1);
+      }
+    }
+    // 環境の粒子: 昼は花粉、夜は畑の上のホタル
+    ambT -= dt;
+    if (ambT <= 0 && G.phase !== 'title' && amb.length < 40) {
+      const n = FX.night();
+      if (n < 0.5) { ambT = 0.16; amb.push({ kind: 'pollen', x: rand(-10, C.W), y: rand(C.TOP + 4, C.H - 10), vx: rand(4, 10), vy: rand(-3, 1), t: 0, life: rand(3, 5), ph: rand(0, 6), col: pick(['#fff0c8', '#ffd8e8', '#f8ffd0']) }); }
+      else {
+        ambT = 0.2;
+        const spots = []; for (const c of G.crops()) spots.push(c);
+        if (!spots.length) for (const row of G.tiles) for (const t of row) if (t.type === 'soil' && t.soil > 0 && !t.b) spots.push(t);
+        if (spots.length) { const c = pick(spots); amb.push({ kind: 'firefly', x: px(c.x + 0.5) + rand(-7, 7), y: py(c.y + 0.5) - rand(2, 10), vx: rand(-4, 4), vy: rand(-4, 2), t: 0, life: rand(2.5, 4), ph: rand(0, 6), col: pick(['#d8ff80', '#c0ff60', '#fff090']) }); }
+      }
+    }
+    for (const a of amb) { a.t += dt; a.x += (a.vx + Math.sin(a.t * 1.7 + a.ph) * (a.kind === 'firefly' ? 6 : 4)) * dt; a.y += (a.vy + Math.cos(a.t * 1.3 + a.ph) * 3) * dt; }
+    amb = amb.filter((a) => a.t < a.life);
     // 空の色(昼 → 夕方 → 夜)。昼は AP を使うほど日が傾く
     let target = 0;
     if (G.phase === 'day') target = G.apMax ? 0.35 * (1 - G.ap / G.apMax) : 0;
@@ -135,6 +210,7 @@
       if (before < c.dur && c.t >= c.dur) { G.sfx('coin', { volume: 0.4 }); if (SF.ui && SF.ui.pulse) SF.ui.pulse('money'); }
     }
     coins = coins.filter((c) => c.t < c.dur + 0.05);
+    if (coins.length > 40) coins.splice(0, coins.length - 40);
     // ロケット
     const rk = FX.rocket;
     if (rk) {
@@ -272,7 +348,75 @@
       }
     }
   };
-  FX.counts = () => ({ parts: parts.length, coins: coins.length });
+  FX.counts = () => ({ parts: parts.length, coins: coins.length, amb: amb.length, banners: banners.length });
+
+  // ---------- 建物の着地(上から落ちてきて弾む) ----------
+  const DROP_FALL = 0.22, DROP = 0.5;
+  // 戻り値 { dy, sx, sy } (ピクセル)
+  FX.dropPose = function (b) {
+    if (b.dropT == null || b.dropT >= DROP) return null;
+    const t = b.dropT;
+    if (t < DROP_FALL) { const k = t / DROP_FALL; return { dy: -(1 - k * k) * 40, sx: 0.9, sy: 1.12 }; }
+    const k = (t - DROP_FALL) / (DROP - DROP_FALL), s = Math.sin(k * Math.PI * 2) * (1 - k) * 0.28;
+    return { dy: -Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k) * 3, sx: 1 + s, sy: 1 - s };
+  };
+
+  // ---------- 環境の粒子(夜の暗さの上に描く) ----------
+  FX.drawAmbient = function (ctx, clock) {
+    for (const a of amb) {
+      const fade = Math.min(1, a.t * 2, (a.life - a.t) * 2);
+      const x = Math.round(a.x), y = Math.round(a.y);
+      if (a.kind === 'pollen') { ctx.globalAlpha = 0.55 * fade * (1 - FX.night()); ctx.fillStyle = a.col; ctx.fillRect(x, y, 1, 1); continue; }
+      const on = 0.35 + 0.65 * Math.max(0, Math.sin(clock * 4 + a.ph));
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, x + 0.5, y + 0.5, 4, '200,255,120', 0.35 * on * fade);
+      ctx.globalAlpha = fade * on; ctx.fillStyle = a.col; ctx.fillRect(x, y, 1, 1);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = 1;
+  };
+  // ボス出現の赤い点滅・撃破の白いフラッシュ(盤面のキャンバス)
+  FX.drawAlert = function (ctx, clock) {
+    if (FX.warnT > 0) {
+      const on = Math.floor(clock * 6) % 2 === 0, k = Math.min(1, FX.warnT / 0.5);
+      ctx.fillStyle = `rgba(255,20,50,${(on ? 0.22 : 0.08) * k})`; ctx.fillRect(0, 0, C.W, C.H);
+      if (on) { ctx.strokeStyle = `rgba(255,60,80,${0.9 * k})`; ctx.lineWidth = 4; ctx.strokeRect(2, 2, C.W - 4, C.H - 4); ctx.lineWidth = 1; }
+    }
+    if (FX.flashT > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(0.7, FX.flashT * 3)})`; ctx.fillRect(0, 0, C.W, C.H); }
+  };
+  // 画面中央のバナー(高解像度のいちばん上のキャンバス)
+  const JFONT = '"Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", sans-serif';
+  FX.drawBanners = function (u, S, clock) {
+    for (const b of banners) {
+      const inK = Math.min(1, b.t / 0.3), outK = Math.max(0, (b.t - (b.life - 0.35)) / 0.35);
+      const e = 1 - Math.pow(1 - inK, 3);
+      const X = (C.W / 2) * S + (1 - e) * -C.W * 0.5 * S + outK * outK * C.W * 0.6 * S, Y = C.H * 0.42 * S;
+      const h = 34 * S;
+      u.save();
+      u.globalAlpha = Math.min(1, inK * 1.5) * (1 - outK);
+      const g = u.createLinearGradient(0, Y - h / 2, 0, Y + h / 2);
+      const bg = b.warn ? '60,0,12' : b.gold ? '50,30,0' : '20,10,40';
+      g.addColorStop(0, `rgba(${bg},0)`); g.addColorStop(0.25, `rgba(${bg},0.82)`); g.addColorStop(0.75, `rgba(${bg},0.82)`); g.addColorStop(1, `rgba(${bg},0)`);
+      u.fillStyle = g; u.fillRect(0, Y - h / 2, C.W * S, h);
+      // 上下の細い線
+      u.fillStyle = b.warn ? '#ff3050' : b.col; u.globalAlpha *= 0.8;
+      const lw = Math.max(1, Math.round(S * 0.6)), lx = (C.W * S) * (1 - e) * 0.5;
+      u.fillRect(lx, Y - h * 0.36, C.W * S - lx * 2, lw); u.fillRect(lx, Y + h * 0.36, C.W * S - lx * 2, lw);
+      u.globalAlpha = Math.min(1, inK * 1.5) * (1 - outK);
+      u.textAlign = 'center'; u.textBaseline = 'middle'; u.lineJoin = 'round';
+      const pop = 1 + Math.max(0, 1 - b.t / 0.18) * 0.35;
+      u.font = `bold ${Math.round((b.warn ? 17 : 14) * S * pop)}px ${JFONT}`;
+      const col = b.warn ? (Math.floor(clock * 8) % 2 ? '#ffffff' : '#ff3050') : b.col;
+      u.lineWidth = 3.2 * S; u.strokeStyle = b.warn ? '#3a0010' : '#1a1028'; u.strokeText(b.text, X, Y - 3.5 * S);
+      u.fillStyle = col; u.fillText(b.text, X, Y - 3.5 * S);
+      if (b.sub) {
+        u.font = `bold ${Math.round(5.6 * S)}px ${JFONT}`;
+        u.lineWidth = 2 * S; u.strokeStyle = '#1a1028'; u.strokeText(b.sub, X, Y + 9 * S);
+        u.fillStyle = '#f2e9ff'; u.fillText(b.sub, X, Y + 9 * S);
+      }
+      u.restore();
+    }
+  };
 
   // ---------- スプライトの白フラッシュ(被弾) ----------
   const fc = document.createElement('canvas'); fc.width = 64; fc.height = 64;

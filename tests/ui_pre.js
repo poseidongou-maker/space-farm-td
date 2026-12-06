@@ -11,5 +11,5 @@
   btn('タネまき').click(); await sl(100); clickTile(23, 4); await sl(200); clickTile(24, 4); await sl(200);
   btn('耕す').click(); await sl(100); clickTile(23, 6); await sl(200);
   window.__state1 = JSON.stringify({ money: SF.game.money, ap: SF.game.ap, crops: SF.game.crops().length });
-  btn('夜にする').click(); await sl(200); btn('x4').click();
+  btn('夜にする').click(); await sl(200); btn('16倍').click();
 })();

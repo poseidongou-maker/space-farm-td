@@ -256,3 +256,39 @@ button.on .n { color: var(--ink); }
 #debug button { font-size: 12px; margin: 2px; }
 #debug pre { white-space: pre-wrap; margin: 4px 0 0; max-height: 200px; overflow: auto; color: #ffb0b0; }
 #dbgBtn { position: fixed; right: 6px; bottom: 6px; font-size: 11px; opacity: .7; z-index: 51; }
+
+/* ---- 総合ランク・戦績 ---- */
+.rank { display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 5px; font: bold 1.05em/1 sans-serif; color: #1a1028;
+  box-shadow: inset 0 -2px 0 #0004, 0 0 0 1px #0006; flex: none; }
+.rank.rS { background: linear-gradient(#fff4a0, #ffb020); box-shadow: inset 0 -2px 0 #0004, 0 0 8px #ffd040; }
+.rank.rA { background: linear-gradient(#ffc0e0, #ff6aa8); }
+.rank.rB { background: linear-gradient(#b0e8ff, #4aa0ff); }
+.rank.rC { background: linear-gradient(#d8d0e8, #8a80a0); }
+.rank-nx { display: inline-flex; align-items: center; gap: 2px; margin-left: 3px; color: var(--cyan); font-weight: bold; font-size: .85em; }
+.rank-nx .rank { width: 1.6em; height: 1.6em; font-size: .9em; }
+.mrad, .radw { position: relative; }
+.mrad .rk, .radw .rk { position: absolute; left: 2px; top: 2px; display: flex; align-items: center; z-index: 1; }
+.rankline { display: flex; align-items: center; gap: .5em; align-self: flex-start; margin: 3px 0 0; }
+.rankline .rl { display: flex; flex-direction: column; line-height: 1.15; font-size: .85em; color: #c8b8e8; }
+.dt-h .rank { width: 1.6em; height: 1.6em; font-size: .95em; }
+.dt-h .rkl { font-size: .75em; color: #9a88c0; }
+.rankline small { color: #9a88c0; font-size: .85em; }
+.rec { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 3px; padding: 3px 4px; border-radius: 5px; background: #0004; font-size: .8em; }
+.rec > span { color: #9a88c0; }
+.rec b { display: inline-flex; align-items: center; gap: 2px; color: #fff; }
+.rec .ic { width: calc(6px * var(--s)); height: calc(6px * var(--s)); font-size: calc(4.2px * var(--s)); line-height: calc(6px * var(--s)); }
+svg.radar .lab.hot { fill: var(--gold); font-weight: bold; }
+svg.radar .lab.zero { fill: #8a78b0; }
+
+/* ---- キー操作のフォーカス(右クリックメニュー) ---- */
+.mi.kf { background: linear-gradient(90deg, #6a44b0, #4a3080); box-shadow: inset 0 0 0 1px #ffd27a; }
+.bc.kf { border-color: #ffd27a; box-shadow: 0 0 0 1px #ffd27a; }
+
+/* ---- 夜の速度 ---- */
+#sub button.spd { min-width: 54px; justify-content: center; padding: 3px 8px; font-size: 14px; }
+#sub button.spd b { font-weight: bold; }
+#sub button.spd.on { box-shadow: 0 0 10px #ffc06090, inset 0 1px 0 #ffffff40; }
+.chip.night .spd { margin-left: .5em; padding: 0 .45em; border-radius: 1em; background: #2a3a80; color: #e0e8ff; font-size: .95em; }
+.chip.night .spd.s4 { background: #4a5ad0; }
+.chip.night .spd.s8 { background: #c08020; color: #fff; }
+.chip.night .spd.s16 { background: #d04060; color: #fff; animation: blink .6s steps(2) infinite; }

@@ -18,7 +18,7 @@
   const ICON_FB = {
     ap: ['A', '#ffd27a'], money: ['C', '#ffcf3a'], power: ['電', '#ffe060'], water: ['水', '#6ab8ff'], fertilizer: ['肥', '#c890ff'], fuel: ['燃', '#ff9a4a'],
     seed: ['種', '#9ce070'], hp: ['♥', '#ff6a7a'], attack: ['攻', '#ff8a6a'], rate: ['速', '#ffd27a'], range: ['射', '#80f0ff'], area: ['範', '#ffb060'],
-    slow: ['遅', '#b0a0ff'], eco: ['省', '#90f0a0'], air: ['空', '#a0d0ff'], till: ['耕', '#c08a5a'], plant: ['種', '#9ce070'], harvest: ['収', '#ffd060'],
+    slow: ['遅', '#b0a0ff'], eco: ['省', '#90f0a0'], air: ['空', '#a0d0ff'], pierce: ['貫', '#ffa0d0'], fire: ['発', '#ffb080'], dmgdone: ['与', '#ff9a6a'], till: ['耕', '#c08a5a'], plant: ['種', '#9ce070'], harvest: ['収', '#ffd060'],
     build: ['建', '#a0b0ff'], rocket: ['船', '#e0e0f0'], refine: ['精', '#d09060'], clone: ['複', '#e0a0ff'], demolish: ['撤', '#ff7a7a'], upgrade: ['強', '#ffe060'],
     info: ['i', '#80f0ff'], target: ['狙', '#ff9ac0'], night: ['夜', '#8090ff'], kill: ['撃', '#ff8a8a'], storage: ['倉', '#d0b080'], wait: ['待', '#a0a0c0'],
   };
@@ -39,7 +39,8 @@
   };
 
   // ---------- レーダーチャート ----------
-  const AXES = [['dmg', '攻撃力', 'attack'], ['rate', '連射力', 'rate'], ['range', '射程', 'range'], ['area', '範囲', 'area'], ['slow', '妨害', 'slow'], ['power', '省エネ', 'eco']];
+  const AXES = [['dmg', '攻撃力', 'attack'], ['rate', '連射力', 'rate'], ['range', '射程', 'range'], ['area', '範囲', 'area'], ['slow', '足止め', 'slow'], ['air', '対空', 'air'], ['pierce', '貫通', 'pierce'], ['power', '省電力', 'eco']];
+  M.AXES = AXES;
   function pts(vals, r) {
     return AXES.map(([k], i) => { const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length, v = (vals[k] / 5) * r; return [Math.cos(a) * v, Math.sin(a) * v]; });
   }
@@ -47,21 +48,23 @@
   // vals: 今の評価値、next: 強化後の評価値(あれば薄く重ねる)
   M.radar = function (vals, next, size, opts) {
     size = size || 150; opts = opts || {};
-    const W = Math.round(size * 1.5), r = size * 0.34;
+    const W = Math.round(size * 1.62), r = size * 0.31;
     let g = '';
-    for (let lv = 1; lv <= 5; lv++) g += `<polygon class="grid${lv === 5 ? ' outer' : ''}" points="${ptsStr(pts({ dmg: lv, rate: lv, range: lv, area: lv, slow: lv, power: lv }, r), 1)}"/>`;
+    const all = (lv) => { const o = {}; for (const [k] of AXES) o[k] = lv; return o; };
+    for (let lv = 1; lv <= 5; lv++) g += `<polygon class="grid${lv === 5 ? ' outer' : ''}" points="${ptsStr(pts(all(lv), r), 1)}"/>`;
     AXES.forEach((_, i) => { const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length; g += `<line class="axis" x1="0" y1="0" x2="${(Math.cos(a) * r).toFixed(1)}" y2="${(Math.sin(a) * r).toFixed(1)}"/>`; });
     let lab = '';
     AXES.forEach(([k, name], i) => {
       const a = -Math.PI / 2 + (i * Math.PI * 2) / AXES.length, cx = Math.cos(a), cy = Math.sin(a);
       const up = next && next[k] > vals[k] + 0.05;
       const val = `<tspan class="v">${vals[k].toFixed(1)}</tspan>` + (up ? `<tspan class="nx">→${next[k].toFixed(1)}</tspan>` : '');
+      const hot = vals[k] >= 4 ? ' hot' : vals[k] <= 0.05 ? ' zero' : '';
       if (Math.abs(cx) < 0.1) { // 上と下: 1行
-        const y = cy < 0 ? -r - 6 : r + 14;
-        lab += `<text class="lab" x="0" y="${y.toFixed(1)}" text-anchor="middle">${name} ${val}</text>`;
-      } else { // 左右: 名前と値の2行
-        const x = cx * (r + 7), y = cy * r, anc = cx > 0 ? 'start' : 'end';
-        lab += `<text class="lab" x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="${anc}">${name}</text><text class="lab" x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="${anc}">${val}</text>`;
+        const y = cy < 0 ? -r - 5 : r + 13;
+        lab += `<text class="lab${hot}" x="0" y="${y.toFixed(1)}" text-anchor="middle">${name} ${val}</text>`;
+      } else { // 左右・ななめ: 名前と値の2行
+        const x = cx * (r + 5), y = cy * (r + 3) + (Math.abs(cy) > 0.1 ? cy * 3 : 0), anc = cx > 0 ? 'start' : 'end';
+        lab += `<text class="lab${hot}" x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="${anc}">${name}</text><text class="lab" x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="${anc}">${val}</text>`;
       }
     });
     const p0 = pts(vals, r), p1 = next ? pts(next, r) : null;
@@ -70,6 +73,12 @@
       `<polygon class="cur" data-pts='${JSON.stringify(p0)}' points="${ptsStr(p0, 0.01)}"/>` +
       p0.map(() => '<circle class="dot" cx="0" cy="0" r="1.8"/>').join('') + lab + '</svg>';
   };
+  // 総合ランク(S/A/B/C)のバッジ。next があれば強化後のランクも
+  M.rankBadge = function (vals, next) {
+    const a = G.radarRank(vals), b = next ? G.radarRank(next) : null;
+    return `<span class="rank r${a.rank}" title="8項目の平均 ${a.avg.toFixed(2)} / 5">${a.rank}</span>` + (b && b.rank !== a.rank ? `<span class="rank-nx">→<span class="rank r${b.rank}">${b.rank}</span></span>` : '');
+  };
+  M.rankLine = function (vals) { const a = G.radarRank(vals); return `<div class="rankline">${M.rankBadge(vals)}<span class="rl">総合ランク<small>8項目の平均 ${a.avg.toFixed(1)} / 5</small></span></div>`; };
   // 広がるアニメ(SVG の transform は環境で差が出るので点を直接動かす)
   M.animateRadars = function (root) {
     if (!root || !root.querySelectorAll) return;
@@ -96,11 +105,18 @@
     if (s.splash) h += row('area', '範囲', fmt(s.splash), n && fmt(n.splash), 'マス');
     if (s.slow) h += row('slow', '減速', Math.round(s.slow * 100), n && Math.round(n.slow * 100), '%');
     h += row('attack', 'DPS', fmt(s.dps), n && fmt(n.dps));
-    h += `<div class="st">${M.icon('air')}<span>対空</span><b class="${s.air ? 'ok' : 'ng'}">${s.air ? '○ あり' : '× 地上のみ'}</b></div>`;
+    const airTxt = !s.air ? '× 当たらない' : s.dmg ? '×' + s.antiAir : '○ 遅くする';
+    h += `<div class="st">${M.icon('air')}<span>対空</span><b class="${s.antiAir > 1 ? 'ok' : s.antiAir < 1 ? 'ng' : ''}">${airTxt}</b></div>`;
+    if (s.pierce) h += `<div class="st">${M.icon('pierce')}<span>貫通</span><b class="ok">装甲-${s.pierce}</b></div>`;
     h += `<div class="st">${M.icon('power')}<span>夜の電力</span><b>${s.nightPower}</b></div>`;
-    if (b) h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C<small>(投資 ${b.invested}C)</small></b></div><div class="st">${M.icon('kill')}<span>撃破数</span><b>${b.kills}</b></div>`;
+    if (b) h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C<small>(投資 ${b.invested}C)</small></b></div>`;
     else h += `<div class="st">${M.icon('money')}<span>価格</span><b>${C.buildings[type].cost}C</b></div>`;
     return h;
+  };
+
+  // ワナの戦績(与ダメ・撃破数・発射数)
+  M.recordHtml = function (b) {
+    return `<div class="rec"><span>戦績</span><b>${M.icon('dmgdone')}与ダメ ${Math.round(b.dmgDone || 0)}</b><b>${M.icon('kill')}撃破 ${b.kills || 0}</b><b>${M.icon('fire')}発射 ${b.shots || 0}</b></div>`;
   };
 
   // ---------- コスト表示 ----------
@@ -132,6 +148,13 @@
     rows.push(c.soilAtPlant >= cd.soil ? { ic: 'fertilizer', t: '土が合う(' + C.soilNames[c.soilAtPlant] + ')' } : { ic: 'fertilizer', t: `土が合わない → 売値70%(好み: ${C.soilNames[cd.soil]})`, cls: 'bad' });
     rows.push({ ic: 'money', t: `売値 ${G.price({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : C.poorSoilMult })}C` });
     return rows;
+  }
+  // 道ばたの肥えた土: あと何体で土が良くなるか
+  function fertileRow(t) {
+    if (t.soil < 1 || t.soil >= 3) return null;
+    const nearPath = G.pathPts.some(([a, b]) => Math.max(Math.abs(a - t.x), Math.abs(b - t.y)) <= C.rules.fertileRadius);
+    if (!nearPath && !t.fertile) return null;
+    return { ic: 'fertilizer', t: `道ばたの土: 近くで敵があと${C.rules.fertileDeaths - (t.fertile || 0)}体倒れると${C.soilNames[t.soil + 1]}に`, cls: 'good' };
   }
   function inSmell(x, y) { const r = G.smellRadius(); return G.pathPts.some(([px, py]) => Math.hypot(px - x, py - y) <= r); }
   M.inSmell = inSmell;
@@ -173,7 +196,7 @@
       if (d.kind === 'trap') {
         out.title += ` <span class="lv">Lv${b.lv}</span>`;
         const ts = trapState(b); out.rows.unshift({ ic: 'power', t: ts.t, cls: ts.cls });
-        out.rows.push({ ic: 'kill', t: `撃破 ${b.kills} / DPS ${fmt(G.trapStats(b.type, b.lv).dps)}` });
+        out.rows.push({ ic: 'kill', t: `与ダメ ${Math.round(b.dmgDone || 0)} ・ 撃破 ${b.kills} ・ 発射 ${b.shots || 0}` });
         out.radar = { type: b.type, lv: b.lv, next: b.lv < C.trapLevels.length ? b.lv + 1 : null };
         out.entries.push(E({ id: 'info', label: '情報', icon: 'info', key: 'I', run: () => M.select(b), keep: false }));
         const nx = b.lv < C.trapLevels.length ? G.trapStats(b.type, b.lv + 1) : null, cur = G.trapStats(b.type, b.lv);
@@ -195,6 +218,7 @@
       const c = t.c, cd = C.crops[c.crop], st = c.fsm.state;
       out.title = cd.name; out.sprite = c.crop;
       out.rows = cropInfo(c).concat(out.rows);
+      const fr = fertileRow(t); if (fr) out.rows.push(fr);
       if (st === 'grown' || st === 'ripe') out.entries.push(actE('harvest', x, y, null, st === 'ripe' ? '収穫(完熟)' : '収穫', 'harvest', 'R', { note: st === 'ripe' ? 'タネ+' + cd.ripeSeeds : '' }));
       if (st === 'grown') out.entries.push(E({ id: 'wait', label: '完熟まで待つ', icon: 'wait', note: 'あと1日待つとタネ+' + cd.ripeSeeds + '(食べられるかも)', err: '明日の朝に完熟するメモ。', hint: true }));
       if (st === 'seed' || st === 'sprout' || st === 'grown') out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: c.soilAtPlant < cd.soil ? '土を良くして品質アップ' : '土を1段階良くする' }));
@@ -204,6 +228,7 @@
     out.title = C.soilNames[t.soil]; out.tile = C.soilTiles[t.soil];
     out.rows.unshift({ ic: 'water', t: G.watered(x, y) ? '水やりが届く' : '水やりが届かない(植えても育たない)', cls: G.watered(x, y) ? 'good' : 'warn' });
     if (inSmell(x, y)) out.rows.push({ ic: 'slow', t: 'バッタのにおい範囲(今夜' + G.smellRadius() + 'マス)', cls: 'warn' });
+    const fr = fertileRow(t); if (fr) out.rows.push(fr);
     if (t.soil === 0) out.entries.push(actE('till', x, y, null, '耕す', 'till', 'Q', { note: '荒れ地 → ふつう土' }));
     else {
       out.entries.push(E({ id: 'plant', label: 'タネまき', icon: 'plant', key: 'E', sub: 'plant', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
@@ -245,7 +270,7 @@
   M.refresh = function () { if (cur) { cur.data = M.entriesFor(cur.x, cur.y); renderMenu(false); } };
   function entryHtml(e, i, isSub) {
     const dis = !!e.err && !e.hint;
-    const cls = ['mi', dis ? 'dis' : '', e.hint ? 'hint' : '', e.sub ? 'has-sub' : '', e.checked ? 'checked' : '', e.warn ? 'warnrow' : '', cur && cur.sub === i && !isSub ? 'open' : ''].join(' ');
+    const cls = ['mi', dis ? 'dis' : '', e.hint ? 'hint' : '', e.sub ? 'has-sub' : '', e.checked ? 'checked' : '', e.warn ? 'warnrow' : '', cur && cur.sub === i && !isSub ? 'open' : '', cur && (isSub ? cur.subFocus === i : cur.focus === i) ? 'kf' : ''].join(' ');
     const ic = e.sprite ? M.sprite(e.sprite) : M.icon(e.icon);
     const count = e.count != null ? `<span class="cnt">×${e.count}</span>` : '';
     return `<div class="${cls}" data-i="${i}">${ic}<span class="lb"><span class="nm">${e.checked ? '● ' : ''}${esc(e.label)}${count}</span>${e.note ? `<small class="nt">${esc(e.note)}</small>` : ''}${dis || e.hint ? `<small class="why">${esc(e.err)}</small>` : ''}</span>` +
@@ -255,10 +280,10 @@
     const b = box(), d = cur.data;
     let h = `<div class="menu${fresh ? ' anim' : ''}"><div class="mh">${d.sprite ? M.sprite(d.sprite, 'big') : d.tile ? tileIcon(d.tile) : ''}<div class="mt"><b>${d.title}</b><span class="xy">(${d.x}, ${d.y})</span></div></div>`;
     if (d.rows.length) h += '<div class="rows">' + d.rows.map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('') + '</div>';
-    if (d.radar) h += `<div class="mrad">${M.radar(G.radar(G.trapStats(d.radar.type, d.radar.lv)), d.radar.next ? G.radar(G.trapStats(d.radar.type, d.radar.next)) : null, 124, { cls: 'small' })}</div>`;
+    if (d.radar) { const rv = G.radar(G.trapStats(d.radar.type, d.radar.lv)), nv = d.radar.next ? G.radar(G.trapStats(d.radar.type, d.radar.next)) : null; h += `<div class="mrad"><div class="rk">${M.rankBadge(rv, nv)}</div>${M.radar(rv, nv, 124, { cls: 'small' })}</div>`; }
     if (d.entries.length) h += '<div class="items">' + d.entries.map((e, i) => entryHtml(e, i)).join('') + '</div>';
     else if (!d.rows.length) h += '<div class="empty">ここでできることはないメモ。</div>';
-    h += '<div class="mf">右クリック: メニュー  Esc: 閉じる</div></div>';
+    h += '<div class="mf">↑↓ 選ぶ  Enter 決定  →← サブメニュー  Esc 閉じる</div></div>';
     if (cur.sub != null) h += subHtml();
     b.innerHTML = h; b.className = '';
     // 位置: カーソルの右下。はみ出すなら反対側へ
@@ -293,7 +318,7 @@
     const e = cur.data.entries[cur.sub];
     cur.subData = M.subEntries(e.sub, cur.x, cur.y, e);
     if (e.sub === 'build') {
-      const cards = cur.subData.map((s, i) => `<div class="bc mi${s.err ? ' dis' : ''}${cur.hoverType === s.type ? ' hov' : ''}" data-s="${i}">${M.sprite(s.type, 'big')}<span class="nm">${esc(s.label)}</span><span class="pr">${C.buildings[s.type].kind === 'trap' && !G.unlocked.includes(s.type) ? '未解放' : C.buildings[s.type].cost + 'C'}</span><kbd>${s.key}</kbd></div>`).join('');
+      const cards = cur.subData.map((s, i) => `<div class="bc mi${s.err ? ' dis' : ''}${cur.hoverType === s.type ? ' hov' : ''}${cur.subFocus === i ? ' kf' : ''}" data-s="${i}">${M.sprite(s.type, 'big')}<span class="nm">${esc(s.label)}</span><span class="pr">${C.buildings[s.type].kind === 'trap' && !G.unlocked.includes(s.type) ? '未解放' : C.buildings[s.type].cost + 'C'}</span><kbd>${s.key}</kbd></div>`).join('');
       return `<div class="flyout build anim"><div class="grid">${cards}</div><div class="detail">${buildDetail(cur.hoverType)}</div></div>`;
     }
     return `<div class="flyout anim">${cur.subData.map((s, i) => entryHtml(s, i, true).replace('data-i=', 'data-s=')).join('')}</div>`;
@@ -302,8 +327,9 @@
   function buildDetail(type) {
     if (!type) return '<div class="hintline">建物にマウスを乗せると性能が出るメモ</div>';
     const d = C.buildings[type], s = cur.subData.find((q) => q.type === type);
-    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b><span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
-    if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(G.radar(G.trapStats(type, 1)), null, 112, { cls: 'small' })}<div class="stats">${M.trapStatsHtml(type, 1)}</div></div>`;
+    const rv = d.kind === 'trap' ? G.radar(G.trapStats(type, 1)) : null;
+    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b>${rv ? M.rankBadge(rv) : ''}<span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
+    if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(rv, null, 112, { cls: 'small' })}<div class="stats">${M.trapStatsHtml(type, 1)}</div></div>`;
     if (s && s.err) h += `<div class="why">${esc(s.err)}</div>`;
     return h;
   }
@@ -312,6 +338,7 @@
       const i = +el.getAttribute('data-i'), e = cur.data.entries[i];
       el.onmouseenter = () => {
         G.sfx('ui_hover', { volume: 0.4 });
+        cur.focus = i; b.querySelectorAll('.menu .mi.kf').forEach((q) => q.classList.remove('kf'));
         if (e.preview) b.querySelector('.menu').classList.add('show-pv'); else b.querySelector('.menu').classList.remove('show-pv');
         if (e.sub && cur.sub !== i) { cur.sub = i; cur.hoverType = null; renderMenu(false); }
         else if (!e.sub && cur.sub != null) { cur.sub = null; renderMenu(false); }
@@ -354,10 +381,45 @@
   }
   function shakeItem(i) { const el = box().querySelector(`.menu .mi[data-i="${i}"]`); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } }
   // キー操作(メニューが開いている時)。使ったら true
+  // ↑↓ で選ぶ、Enter で実行、→ でサブメニューを開く、← で戻る
+  function focusMain(i) {
+    const n = cur.data.entries.length; if (!n) return;
+    cur.focus = (i + n) % n; cur.subFocus = null;
+    const e = cur.data.entries[cur.focus];
+    if (cur.sub != null && cur.sub !== cur.focus) cur.sub = null;
+    renderMenu(false); setPreviewFor(e);
+    G.sfx('ui_hover', { volume: 0.4 });
+  }
+  function focusSub(i) {
+    const n = (cur.subData || []).length; if (!n) return;
+    cur.subFocus = (i + n) % n;
+    const s = cur.subData[cur.subFocus];
+    if (s.type) cur.hoverType = s.type;
+    renderMenu(false); setPreviewFor(s);
+    G.sfx('ui_hover', { volume: 0.3 });
+  }
+  function openSubByKey() {
+    const e = cur.data.entries[cur.focus]; if (!e || !e.sub) return false;
+    if (e.err) { G.toast(e.err, 'err'); return true; }
+    cur.sub = cur.focus; cur.hoverType = null; renderMenu(false); focusSub(0); return true;
+  }
   M.key = function (ev) {
     if (!cur) return false;
     const k = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
-    if (k === 'Escape') { if (cur.sub != null) { cur.sub = null; renderMenu(false); } else M.close(); return true; }
+    const inSub = cur.sub != null && cur.subFocus != null && cur.subData;
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      const d = k === 'ArrowDown' ? 1 : -1;
+      if (inSub) focusSub(cur.subFocus + d); else focusMain(cur.focus == null ? (d > 0 ? 0 : -1) : cur.focus + d);
+      return true;
+    }
+    if (k === 'ArrowRight') { if (!inSub) { if (cur.focus == null) focusMain(0); else openSubByKey(); } return true; }
+    if (k === 'ArrowLeft') { if (cur.sub != null) { cur.sub = null; cur.subFocus = null; cur.hoverType = null; renderMenu(false); G.sfx('ui_close', { volume: 0.4 }); } return true; }
+    if (k === 'Enter' || k === ' ') {
+      if (inSub) runSub(cur.subData[cur.subFocus]);
+      else if (cur.focus != null) { const e = cur.data.entries[cur.focus]; if (e.sub) openSubByKey(); else runEntry(e, cur.focus); }
+      return true;
+    }
+    if (k === 'Escape') { if (cur.sub != null) { cur.sub = null; cur.subFocus = null; renderMenu(false); } else M.close(); return true; }
     if (cur.sub != null && cur.subData) { const s = cur.subData.find((q) => q.key === k); if (s) { runSub(s); return true; } }
     const i = cur.data.entries.findIndex((e) => e.key === k);
     if (i >= 0) { runEntry(cur.data.entries[i], i); return true; }
@@ -407,14 +469,15 @@
     if (!sel) return;
     const b = sel, d = C.buildings[b.type], maxLv = C.trapLevels.length;
     const upErr = G.check('upgrade', b.x, b.y), dmErr = G.check('demolish', b.x, b.y), uc = G.upgradeCost(b);
-    const key = [b.lv, b.kills, b.priority, b.connected, b.shut, G.money, G.ap, G.phase, upErr, dmErr].join('|');
+    const key = [b.lv, b.kills, b.shots, Math.round(b.dmgDone || 0), b.priority, b.connected, b.shut, G.money, G.ap, G.phase, upErr, dmErr].join('|');
     if (key === selKey) return; selKey = key;
     const rk = b.type + b.lv;
     const ts = trapState(b);
     const stars = '★'.repeat(b.lv) + '☆'.repeat(maxLv - b.lv);
     const prio = C.priorities.map(([q, name]) => `<button class="seg${b.priority === q ? ' on' : ''}" data-p="${q}">${name}</button>`).join('');
     const head = `<div class="ih">${M.sprite(b.type, 'big')}<div><b>${d.name}</b><span class="stars">${stars}</span><div class="row ${ts.cls}">${M.icon('power')}<span>${ts.t}</span></div></div><button class="x" title="閉じる (Esc)">×</button></div>`;
-    const body = `<div class="ibody"><div class="irad"></div><div class="stats">${M.trapStatsHtml(b.type, b.lv, null, b)}</div></div>` +
+    const rv = G.radar(G.trapStats(b.type, b.lv)), nv = b.lv < maxLv ? G.radar(G.trapStats(b.type, b.lv + 1)) : null;
+    const body = `<div class="ibody">${M.rankLine(rv)}<div class="irad"></div><div class="stats">${M.trapStatsHtml(b.type, b.lv, null, b)}</div>${M.recordHtml(b)}</div>` +
       `<div class="prio"><span>${M.icon('target')}優先ターゲット</span><div class="segs">${prio}</div></div>` +
       `<div class="ibtn"><button class="up${upErr ? ' dis' : ''}" title="${esc(upErr || '')}">${M.icon('upgrade')}${b.lv < maxLv ? `強化 Lv${b.lv + 1} <span class="cc mo">${M.icon('money')}${uc}</span>` : '最大レベル'}<kbd>U</kbd></button>` +
       `<button class="dm${dmErr ? ' dis' : ''}" title="${esc(dmErr || '')}">${M.icon('demolish')}撤去 <span class="cc rf">+${G.refund(b)}C</span><kbd>X</kbd></button></div>` +
@@ -424,7 +487,7 @@
     p.innerHTML = head + body; p.className = keepRad ? '' : 'in';
     const rad = p.querySelector('.irad');
     if (keepRad) rad.innerHTML = keepRad;
-    else { selRadarKey = rk; rad.innerHTML = M.radar(G.radar(G.trapStats(b.type, b.lv)), b.lv < maxLv ? G.radar(G.trapStats(b.type, b.lv + 1)) : null, 136); M.animateRadars(rad); }
+    else { selRadarKey = rk; rad.innerHTML = M.radar(rv, nv, 136); M.animateRadars(rad); }
     p.querySelector('.x').onclick = () => M.deselect();
     p.querySelectorAll('.seg').forEach((s) => (s.onclick = () => { G.setPriority(b, s.getAttribute('data-p')); selKey = ''; M.updateInfo(); }));
     const up = p.querySelector('.up');
@@ -446,15 +509,18 @@
   M.buildPop = function (btn, type) {
     const p = $('bpop'); if (!p) return;
     const d = C.buildings[type];
-    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b><span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
-    if (d.kind === 'trap') h += `<div class="dt-row">${M.radar(G.radar(G.trapStats(type, 1)), G.radar(G.trapStats(type, 3)), 120)}<div class="stats">${M.trapStatsHtml(type, 1)}<div class="st lvnote"><span>点線 = Lv3まで強化した時</span></div></div></div>`;
+    const rv = d.kind === 'trap' ? G.radar(G.trapStats(type, 1)) : null, nv = rv ? G.radar(G.trapStats(type, 3)) : null;
+    let h = `<div class="dt-h">${M.sprite(type)}<b>${d.name}</b>${rv ? `<span class="rkl">総合</span>${M.rankBadge(rv, nv)}` : ''}<span class="cc mo">${M.icon('money')}${d.cost}</span></div><div class="dt-note">${esc(d.note || '')}</div>`;
+    if (d.kind === 'trap') { h += `<div class="dt-row"><div class="radw">${M.radar(rv, nv, 120)}</div><div class="stats">${M.trapStatsHtml(type, 1)}<div class="st lvnote"><span>点線 = Lv3まで強化した時</span></div></div></div>`; }
     if (d.kind === 'trap' && !G.unlocked.includes(type)) h += '<div class="why">未解放: シーズン報酬で設計図がもらえるメモ</div>';
     p.innerHTML = h; p.className = 'in show-pv';
     const st = $('stage').getBoundingClientRect(), r = btn.getBoundingClientRect();
     const w = p.offsetWidth || 300;
     p.style.left = Math.max(4, Math.min(st.width - w - 4, r.left - st.left + r.width / 2 - w / 2)) + 'px';
     p.style.top = 'auto';
-    p.style.bottom = Math.max(4, st.height - (r.top - st.top) + 8) + 'px'; // ボタンの上(ステージの外なら下端)
+    // メモリの吹き出し(画面の下)にかぶらないよう、その上に出す
+    const talk = $('talk'), talkTop = talk && talk.offsetTop ? talk.offsetTop : st.height;
+    p.style.bottom = Math.max(st.height - talkTop + 4, st.height - (r.top - st.top) + 8) + 'px';
     M.animateRadars(p);
   };
   M.hideBuildPop = function () { const p = $('bpop'); if (p) { p.className = 'hidden'; p.innerHTML = ''; } };

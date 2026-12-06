@@ -38,7 +38,15 @@
 </div>
 
 <h2>BGM</h2>
+<p class="note">ファミコン(2A03)風: パルス1・パルス2・三角波・ノイズ(+DPCM キック)。曲データは src/audio.js の SONGS(書き方は docs/AUDIO.md)。</p>
 <div class="row" id="bgm"></div>
+<div class="opts">
+  <label>テンポ <input type="range" id="tempo" min="1" max="2" step="0.05" value="1"><output id="o-tempo">1</output></label>
+  <span>早送り: <button data-t="1">×1 → 1.0</button> <button data-t="1.15">×4 → 1.15</button> <button data-t="1.25">×8 → 1.25</button> <button data-t="1.35">×16 → 1.35</button></span>
+  <span>チャンネル: <label><input type="checkbox" data-ch="p1" checked>パルス1</label> <label><input type="checkbox" data-ch="p2" checked>パルス2</label> <label><input type="checkbox" data-ch="tr" checked>三角</label> <label><input type="checkbox" data-ch="no" checked>ノイズ</label> <label><input type="checkbox" data-ch="dmc" checked>DPCM</label></span>
+</div>
+<div id="info" class="note" style="margin-top:6px"></div>
+<div class="row" id="wav" style="margin-top:6px"></div>
 
 <h2>効果音</h2>
 <div class="opts">
@@ -80,6 +88,41 @@
     $('bgm').appendChild(btn((BGM_JA[n] || n) + ' (' + n + ')', '', function () { A.bgm(n); }));
   });
   $('bgm').appendChild(btn('■ 止める', 'bgm(null)', function () { A.bgm(null); }, 'stop'));
+  // テンポ(夜の早送り)とチャンネルのミュート
+  function setTempo(v) { A.setTempo(+v); $('tempo').value = v; $('o-tempo').textContent = (+v).toFixed(2); }
+  $('tempo').addEventListener('input', function () { setTempo(this.value); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (b) { b.addEventListener('click', function () { A.unlock(); setTempo(b.getAttribute('data-t')); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ch]'), function (c) { c.addEventListener('change', function () { A._mute(c.getAttribute('data-ch'), !c.checked); }); });
+  // 曲の情報
+  $('info').innerHTML = A._names.bgm.map(function (n) {
+    var i = A._songInfo(n);
+    return '<b>' + n + '</b>: ' + i.bpm + 'BPM ' + i.key + ' / ' + i.bars + '小節(' + i.seconds.toFixed(0) + '秒、イントロ ' + i.loopBar + '小節のあとループ)' + (i.warnings.length ? ' <span class="bad">' + i.warnings.join(', ') + '</span>' : '');
+  }).join('<br>');
+  // WAV に書き出す(OfflineAudioContext で 20 秒)
+  function wavBytes(buf) {
+    var d = buf.getChannelData(0), n = d.length, ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab), sr = buf.sampleRate;
+    function str(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (var i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+    return new Uint8Array(ab);
+  }
+  window.renderWav = function (name, secs, tempo) { // 確認用: base64 の WAV を返す
+    return A._render('bgm', name, secs || 20, { keep: true, tempo: tempo }).then(function (r) {
+      var b = wavBytes(r.buffer), s = '', CH = 0x8000;
+      for (var i = 0; i < b.length; i += CH) s += String.fromCharCode.apply(null, b.subarray(i, i + CH));
+      return btoa(s);
+    });
+  };
+  A._names.bgm.forEach(function (n) {
+    $('wav').appendChild(btn('⬇ ' + n + '.wav', '20 秒を WAV で保存', function (b) {
+      b.disabled = true;
+      A._render('bgm', n, 20, { keep: true }).then(function (r) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([wavBytes(r.buffer)], { type: 'audio/wav' }));
+        a.download = 'bgm_' + n + '.wav'; a.click(); b.disabled = false;
+      }, function () { b.disabled = false; });
+    }));
+  });
   GROUPS.forEach(function (g) {
     var h = document.createElement('div'); h.className = 'note'; h.style.margin = '8px 0 4px'; h.textContent = g[0];
     var row = document.createElement('div'); row.className = 'row';
@@ -114,6 +157,7 @@
   // 全部の音を測る(ヘッドレス確認からも window.measureAll() で呼ぶ)
   window.measureAll = function () {
     var jobs = A._names.bgm.map(function (n) { var i = A._songInfo(n); return ['bgm', n, Math.min(i.seconds + 1, 16)]; })
+      .concat([['stress', 'boss', 3]])
       .concat(A._names.se.map(function (n) { return ['se', n, 2.5]; }));
     var out = [];
     return jobs.reduce(function (p, j) {

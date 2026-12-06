@@ -62,10 +62,15 @@ SF.CFG = {
     refinery:  { name: '精製機',         kind: 'facility', cost: 100, note: '野菜→燃料' },
     generator: { name: '燃料発電機',     kind: 'facility', cost: 120, fuelToPower: 6, maxFuelPerNight: 3, source: true, note: '夜、足りない時に燃料1→電力6' },
     pole:      { name: '電柱',           kind: 'pole',     cost: 15,  note: '電線を4マス延ばす' },
-    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, nightPower: 1, fx: 'fx.splash' },
-    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  slow: 0.3, interval: 1.5, range: 2, nightPower: 1, fx: 'fx.spark' },
-    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, splash: 1, interval: 2.0, range: 3, nightPower: 3, fx: 'fx.poison' },
+    // ワナ: dmg=攻撃力 interval=発射間隔(秒) range=射程(マス) splash=範囲攻撃の半径 slow=減速率
+    //       antiAir=飛ぶ敵へのダメージ倍率 pierce=無視できる装甲 shotSpeed=弾速(マス/秒、0で即着弾) arc=弾の山なり(ピクセル)
+    sprinkler: { name: 'ジョウロ砲',     kind: 'trap', cost: 50,  dmg: 5,  interval: 1.0, range: 2, nightPower: 1, antiAir: 1.5, pierce: 0, shotSpeed: 9, arc: 6,  fx: 'fx.splash', note: '水鉄砲。飛ぶ敵に強い' },
+    scarecrow: { name: 'かかし灯台',     kind: 'trap', cost: 40,  dmg: 0,  slow: 0.3, interval: 1.5, range: 2, nightPower: 1, antiAir: 1, pierce: 0, shotSpeed: 0, fx: 'fx.spark', note: '光で敵を30%遅くする' },
+    tractor:   { name: 'トラクター砲',   kind: 'trap', cost: 120, dmg: 20, splash: 1, interval: 2.0, range: 3, nightPower: 3, antiAir: 0.5, pierce: 2, shotSpeed: 6, arc: 16, fx: 'fx.poison', note: '山なりの砲弾。範囲攻撃で装甲に強い' },
   },
+  demolishRefund: 0.5,        // 撤去で戻るお金(建設費の割合)
+  // レーダーチャートで「5」になる基準値(これ以上は5で頭打ち)
+  radar: { dmg: 20, rate: 1.25, range: 4, splash: 1.5, slow: 0.4, antiAir: 1.5, pierce: 3 },
   buildMenu: ['solar', 'battery', 'filter', 'refinery', 'generator', 'pole', 'sprinkler', 'scarecrow', 'tractor'],
 
   // ---- 資源の売り買い ----

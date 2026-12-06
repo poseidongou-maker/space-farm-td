@@ -8,9 +8,9 @@ const els = {};
 const win = { addEventListener: noop, innerWidth: 1280, innerHeight: 800 };
 const sb = { window: win, console, Math, JSON, Object, Array, String, Map, Number, Error, setInterval: noop, clearInterval: noop,
   location: { search: process.argv[2] || '' }, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: (f) => { sb._raf = f; },
-  document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el() } };
+  document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el(), addEventListener: noop } };
 Object.assign(sb, { addEventListener: noop, innerWidth: 1280, innerHeight: 800 }); vm.createContext(sb); sb.window = sb;
-for (const f of ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-ui.js']) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
+for (const f of ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/audio.js', 'src/fx.js', 'src/menu.js', 'src/game-ui.js']) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
 const SF = sb.SF, G = SF.game, C = SF.CFG;
 console.log('validate:', SF.validate().length, SF.validate().slice(0, 5));
 let t = 0; const frame = () => { t += 16.7; sb._raf(t); };

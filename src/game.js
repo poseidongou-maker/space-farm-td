@@ -15,6 +15,11 @@
   }
   G.tickFsm = tickFsm;
 
+  // ---- イベント: 演出(fx.js)と音(audio.js)はここから受け取る。ロジックは音や絵を直接さわらない ----
+  const listeners = {};
+  G.on = function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); };
+  G.emit = function (ev, data) { for (const fn of listeners[ev] || []) { try { fn(data || {}); } catch (e) { (SF.errors || []).push('emit ' + ev + ': ' + e.message); } } };
+
   // ---- 状態の初期化 ----
   G.newRun = function () {
     const s = C.start;
@@ -29,7 +34,7 @@
       storage: [],           // 倉庫の野菜 {crop, mult}
       kills: 0, totalSales: 0, bosses: 0,
       tilled: 0, planted: 0, // チュートリアル判定用
-      robots: [], enemies: [], fx: [], floats: [], spawnQueue: [],
+      robots: [], enemies: [], fx: [], floats: [], spawnQueue: [], shots: [],
       spawnT: 0, nightT: 0, speed: 1, guardOn: true, bossAlive: false, bossKilledTonight: false,
       cloning: false, log: [], tutCur: null, modalOpen: null,
     });
@@ -56,6 +61,7 @@
     G.guide = { fsm: new SF.Fsm('guide', 'guide'), x: C.guide.x, y: C.guide.y, text: '', textT: 0, sticky: false, queue: [] };
     G.addRobot('robot');
     G.startDay(true);
+    G.emit('newRun');
   };
 
   G.addRobot = function (variant) {
@@ -74,11 +80,13 @@
 
   // ---- メッセージ ----
   G.toast = function (msg) { G.toastMsg = msg; G.toastT = 3; };
+  G.fail = function (msg) { G.toast(msg); G.emit('error', { msg }); };
   G.say = function (text, mood, sticky) {
     const gd = G.guide; gd.text = text; gd.textT = Math.max(6, text.length * 0.15); gd.sticky = !!sticky;
     if (mood === 'alarm') { gd.fsm.send('alarm'); }
     else if (mood === 'cheer') { if (gd.fsm.state !== 'float') gd.fsm.send('quiet'); gd.fsm.send('cheer'); }
     else { if (gd.fsm.state === 'alarm') gd.fsm.send('quiet'); gd.fsm.send('talk'); }
+    G.emit('talk', { text, mood });
   };
 
   // ---- 電線: 電源(母屋・ソーラー・蓄電池・発電機)から4マス以内、電柱で延長 ----
@@ -107,7 +115,7 @@
     for (const b of G.buildings()) if (b.fsm && b.fsm.entityId === 'trap') {
       const want = b.connected && !b.shut;
       if (want && b.fsm.state === 'off') b.fsm.send('power');
-      if (!want && b.fsm.state !== 'off') b.fsm.send('nopower');
+      if (!want && b.fsm.state !== 'off') { b.fsm.send('nopower'); if (G.phase === 'night' && b.shut) G.emit('powerOut', { b }); }
     }
   };
 
@@ -120,12 +128,12 @@
     // 夜明け: 見張りをやめる
     for (const r of G.robots) { if (r.fsm.state === 'guard' || r.fsm.state === 'punch') { r.fsm.force('guard'); r.fsm.send('dawn'); } r.x = Math.max(0.5, Math.min(C.COLS - 0.5, r.x)); }
     // クローン完成
-    if (G.cloning) { G.cloning = false; G.clonerFsm.send('done'); G.addRobot('clone'); lines.push('クローンが完成したメモ!AP+' + C.apClone); }
+    if (G.cloning) { G.cloning = false; G.clonerFsm.send('done'); G.emit('cloneDone', { r: G.addRobot('clone') }); lines.push('クローンが完成したメモ!AP+' + C.apClone); }
     // ロケット帰還
     const rk = G.rocket;
     if (rk.fsm.state === 'away' && --rk.daysLeft <= 0) {
       const sum = rk.cargo.reduce((a, it) => a + Math.round(G.price(it) * rk.market.mult), 0);
-      G.money += sum; G.totalSales += sum; rk.cargo = []; rk.fsm.send('return');
+      G.money += sum; G.totalSales += sum; rk.cargo = []; rk.fsm.send('return'); G.emit('land', { sum });
       lines.push(`ロケットが${rk.market.name}から帰還!売上 ${sum}C`);
     }
     // 発電
@@ -153,11 +161,12 @@
     let thirsty = 0;
     for (const c of G.crops()) {
       if (c.fsm.state === 'picked' || c.fsm.state === 'eaten') continue;
-      if (G.water >= 1) { G.water--; c.days++; c.thirsty = false; G.syncCrop(c); } else { c.thirsty = true; thirsty++; }
+      if (G.water >= 1) { G.water--; c.days++; c.thirsty = false; const before = c.fsm.state; G.syncCrop(c); if (c.fsm.state !== before) G.emit('grow', { c }); } else { c.thirsty = true; thirsty++; }
     }
     if (thirsty) lines.push(`浄水が足りず${thirsty}マスが育たなかったメモ。ろ過装置を増やすメモ!`);
     G.ap = G.apMax;
     G.updateWires();
+    G.emit('dayStart', { day: G.day, first: !!first });
     if (G.day === 1) G.tutorial();
     else {
       const ripe = G.crops().filter((c) => c.fsm.state === 'grown' || c.fsm.state === 'ripe').length;
@@ -241,16 +250,17 @@
 
   G.act = function (tool, x, y, arg) {
     const err = G.check(tool, x, y, arg);
-    if (err) { G.toast(err); return false; }
+    if (err) { G.fail(err); return false; }
     const t = G.tile(x, y);
     G.ap--;
     G.sendRobot(x, y);
     switch (tool) {
-      case 'till': t.soil = 1; G.tilled++; G.fxAt('fx.spark', x, y); break;
-      case 'fert': t.soil++; G.fert--; G.fxAt('fx.spark', x, y); break;
+      case 'till': t.soil = 1; G.tilled++; G.fxAt('fx.spark', x, y); G.emit('till', { x, y }); break;
+      case 'fert': t.soil++; G.fert--; G.fxAt('fx.spark', x, y); G.emit('fert', { x, y, soil: t.soil }); break;
       case 'plant': {
         G.seeds[arg]--; G.planted++;
         t.c = { crop: arg, x, y, fsm: new SF.Fsm('crop', arg), days: 0, soilAtPlant: t.soil, thirsty: false };
+        G.emit('plant', { x, y, c: t.c });
         break;
       }
       case 'harvest': {
@@ -260,17 +270,19 @@
         if (ripe) G.seeds[c.crop] += cd.ripeSeeds;
         t.c = null; t.soil = Math.max(C.harvestSoilMin, t.soil - 1);
         G.fxAt('fx.coin', x, y);
+        G.emit('harvest', { x, y, crop: c.crop, ripe, seeds: ripe ? cd.ripeSeeds : 0 });
         G.toast(cd.name + 'を収穫!' + (ripe ? ' 完熟なのでタネ+' + cd.ripeSeeds : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質70%)' : ''));
         break;
       }
       case 'build': {
         const d = C.buildings[arg];
         G.money -= d.cost;
-        const b = { type: arg, x, y, cd: 0, connected: false, shut: false };
+        const b = { type: arg, x, y, cd: 0, connected: false, shut: false, dealt: 0, kills: 0, shots: 0, builtDay: G.day };
         if (d.kind === 'trap') b.fsm = new SF.Fsm('trap', arg);
         else if (d.kind === 'facility') { b.fsm = new SF.Fsm('facility', arg); if (arg !== 'filter') b.fsm.send('start'); }
         t.b = b;
         G.updateWires();
+        G.emit('build', { x, y, b });
         if (d.kind === 'trap' && !b.connected) G.toast(d.name + 'は電線が届いていないメモ!電源か電柱の4マス以内に置くメモ。');
         else G.toast(d.name + 'を建てたメモ。' + (arg === 'filter' ? '明日の朝から浄水を作るメモ。' : arg === 'solar' ? '明日の朝から発電するメモ。' : ''));
         break;
@@ -280,11 +292,55 @@
     return true;
   };
 
+  // 建物を撤去(1AP、建設費の半分が戻る)
+  G.checkDemolish = function (x, y) {
+    if (G.phase !== 'day') return '今は昼じゃないメモ。';
+    const t = G.tile(x, y); if (!t || !t.b) return '撤去する建物がないメモ。';
+    return needAp();
+  };
+  G.demolish = function (x, y) {
+    const e = G.checkDemolish(x, y); if (e) { G.fail(e); return false; }
+    const t = G.tile(x, y), b = t.b, d = C.buildings[b.type], back = Math.floor(d.cost * C.demolishRefund);
+    t.b = null; G.money += back; G.ap--;
+    G.sendRobot(x, y); G.updateWires();
+    G.emit('demolish', { x, y, b, back });
+    G.toast(d.name + 'を撤去して' + back + 'C 戻ったメモ。');
+    G.tutorial();
+    return true;
+  };
+
+  // ワナの性能(射程は遺物込み)。レーダーチャートと戦闘の両方で使う
+  G.trapStats = function (type) {
+    const d = C.buildings[type];
+    if (!d || d.kind !== 'trap') return null;
+    const range = d.range + G.relics.range;
+    return { dmg: d.dmg, rate: 1 / d.interval, range, splash: d.splash || 0, slow: d.slow || 0, antiAir: d.antiAir == null ? 1 : d.antiAir,
+      pierce: d.pierce || 0, nightPower: d.nightPower, cost: d.cost, dps: d.dmg / d.interval };
+  };
+  // 0〜5 のスコア(レーダーチャートの軸)。基準値は SF.CFG.radar
+  G.trapScore = function (type) {
+    const s = G.trapStats(type); if (!s) return null;
+    const R = C.radar, cl = (v) => Math.max(0, Math.min(5, v));
+    const axes = [
+      ['攻撃力', cl(s.dmg / R.dmg * 5)],
+      ['連射力', cl(s.rate / R.rate * 5)],
+      ['射程', cl(s.range / R.range * 5)],
+      ['範囲', cl(s.splash ? 1 + s.splash / R.splash * 4 : 1)],
+      ['足止め', cl(s.slow / R.slow * 5)],
+      ['対空', cl(s.dmg || s.slow ? s.antiAir / R.antiAir * 5 : 0)],
+      ['貫通', cl(s.pierce / R.pierce * 5)],
+      ['省電力', cl(5 - (s.nightPower - 1) * 2)],
+    ];
+    const avg = axes.reduce((a, x) => a + x[1], 0) / axes.length;
+    const rank = avg >= 3.6 ? 'S' : avg >= 3 ? 'A' : avg >= 2.4 ? 'B' : 'C';
+    return { axes, avg, rank, stats: s };
+  };
+
   // 道具を使わない行動
   G.buyFert = function () {
-    if (G.phase !== 'day') return G.toast('市場は昼だけだメモ。');
-    if (G.money < C.fertPrice) return G.toast('お金が足りないメモ。');
-    G.money -= C.fertPrice; G.fert++; G.toast('肥料を買ったメモ(' + C.fertPrice + 'C)。');
+    if (G.phase !== 'day') return G.fail('市場は昼だけだメモ。');
+    if (G.money < C.fertPrice) return G.fail('お金が足りないメモ。');
+    G.money -= C.fertPrice; G.fert++; G.toast('肥料を買ったメモ(' + C.fertPrice + 'C)。'); G.emit('buy', {});
   };
   G.rocketInfo = function () {
     const items = G.storage.slice().sort((a, b) => G.price(b) - G.price(a)).slice(0, C.rocket.capacity);
@@ -298,39 +354,39 @@
     return needAp();
   };
   G.launch = function (marketId) {
-    const e = G.checkRocket(); if (e) { G.toast(e); return false; }
+    const e = G.checkRocket(); if (e) { G.fail(e); return false; }
     const m = C.rocket.markets.find((m) => m.id === marketId) || C.rocket.markets[0];
     const { items, value } = G.rocketInfo();
     for (const it of items) G.storage.splice(G.storage.indexOf(it), 1);
     G.ap--; G.fuel -= C.rocket.fuel;
     G.rocket.cargo = items; G.rocket.market = m; G.rocket.daysLeft = m.days;
-    G.rocket.fsm.send('launch');
+    G.rocket.fsm.send('launch'); G.emit('launch', { market: m, n: items.length });
     G.sendRobot(C.rocketPad.x, C.rocketPad.y + 2);
     G.say(`野菜${items.length}個を${m.name}へ発射メモ!${m.days}日後に約${Math.round(value * m.mult)}Cになって帰ってくるメモ。`);
     return true;
   };
   G.refine = function () {
-    if (G.phase !== 'day') return G.toast('今は昼じゃないメモ。');
+    if (G.phase !== 'day') return G.fail('今は昼じゃないメモ。');
     const rf = G.buildings().find((b) => b.type === 'refinery');
-    if (!rf) return G.toast('先に【建設】→精製機(100C)を建てるメモ。');
-    if (!G.storage.length) return G.toast('倉庫に野菜がないメモ。');
-    const e = needAp(); if (e) return G.toast(e);
+    if (!rf) return G.fail('先に【建設】→精製機(100C)を建てるメモ。');
+    if (!G.storage.length) return G.fail('倉庫に野菜がないメモ。');
+    const e = needAp(); if (e) return G.fail(e);
     const items = G.storage.slice().sort((a, b) => G.price(a) - G.price(b)).slice(0, C.refine.maxItems);
     const value = items.reduce((a, it) => a + G.price(it), 0), fuel = Math.max(1, Math.floor(value / C.refine.valuePerFuel));
     for (const it of items) G.storage.splice(G.storage.indexOf(it), 1);
     G.ap--; G.fuel += fuel;
-    rf.fsm.send('busy'); rf.busyT = 1.5;
+    rf.fsm.send('busy'); rf.busyT = 1.5; G.emit('refine', { b: rf, fuel });
     G.sendRobot(rf.x, rf.y);
     G.toast(`野菜${items.length}個を精製して燃料+${fuel}メモ。`);
   };
   G.makeClone = function () {
-    if (G.phase !== 'day') return G.toast('今は昼じゃないメモ。');
-    if (G.cloning) return G.toast('もう複製中だメモ。明日の朝に完成するメモ。');
-    if (G.money < C.clone.cost) return G.toast(`お金が足りないメモ(${C.clone.cost}C)。`);
-    if (G.power < C.clone.power) return G.toast(`電力が足りないメモ(${C.clone.power}必要)。蓄電池で貯めるメモ。`);
-    const e = needAp(); if (e) return G.toast(e);
+    if (G.phase !== 'day') return G.fail('今は昼じゃないメモ。');
+    if (G.cloning) return G.fail('もう複製中だメモ。明日の朝に完成するメモ。');
+    if (G.money < C.clone.cost) return G.fail(`お金が足りないメモ(${C.clone.cost}C)。`);
+    if (G.power < C.clone.power) return G.fail(`電力が足りないメモ(${C.clone.power}必要)。蓄電池で貯めるメモ。`);
+    const e = needAp(); if (e) return G.fail(e);
     G.money -= C.clone.cost; G.power -= C.clone.power; G.ap--; G.cloning = true;
-    G.clonerFsm.send('busy');
+    G.clonerFsm.send('busy'); G.emit('clone', {});
     G.sendRobot(C.cloner.x, C.cloner.y + 1);
     G.say('タガヤ1号をコピー中メモ…明日の朝にはもう1体メモ!');
   };
@@ -372,6 +428,7 @@
     const cnt = {};
     for (const k of G.spawnQueue) cnt[k] = (cnt[k] || 0) + 1;
     const desc = Object.entries(cnt).map(([k, n]) => C.enemies[k].name + n + '匹').join('、');
+    G.emit('nightStart', { boss: G.bossAlive, day: G.day });
     G.say(`夜だメモ!${desc}が来るメモ!` + (burned ? `(発電機で燃料${burned}を燃やしたメモ)` : '') + (G.nightDemand() === 0 ? ' …ワナが1つも動いてないメモ!?' : ''), 'alarm');
   };
 
@@ -381,19 +438,29 @@
     const [sx, sy] = G.waypoints[0];
     const e = { kind, d, fsm: new SF.Fsm('enemy', kind), x: sx, y: sy + (Math.random() - 0.5) * 0.3, hp, maxHp: hp, wp: 1, mode: d.fly ? 'fly' : 'path', target: null, eatT: 0, eats: 0, flip: false };
     G.enemies.push(e);
+    G.emit('spawn', { e });
+    if (d.boss) G.emit('bossSpawn', { e });
   }
-  G.hurtEnemy = function (e, dmg) {
+  // src: 撃ったワナ(戦績の集計と貫通・対空の計算)。ロボのパンチは null
+  G.hurtEnemy = function (e, dmg, src) {
     if (e.hp <= 0) return;
-    const real = dmg > 0 ? Math.max(1, Math.ceil(dmg * C.armorMinRatio), dmg - e.d.armor) : 0;
+    const d = src && C.buildings[src.type];
+    if (d && e.d.fly) dmg = Math.round(dmg * (d.antiAir == null ? 1 : d.antiAir));
+    const armor = Math.max(0, e.d.armor - ((d && d.pierce) || 0));
+    const real = dmg > 0 ? Math.max(1, Math.ceil(dmg * C.armorMinRatio), dmg - armor) : 0;
     e.hp -= real;
-    if (real) G.floatText(String(real), e.x, e.y - 0.8, '#ffe28a');
+    if (src) src.dealt = (src.dealt || 0) + Math.min(real, real + e.hp);
+    if (real) G.floatText(String(real), e.x, e.y - 0.8, real >= 15 ? '#ff9a4a' : '#ffe28a');
+    G.emit('hit', { e, dmg: real, src });
     if (e.hp <= 0) {
+      if (src) src.kills = (src.kills || 0) + 1;
       e.fsm.send('kill');
+      G.emit('kill', { e, src });
       if (e.target && e.target.claimedBy === e) e.target.claimedBy = null;
       G.money += e.d.reward; G.kills++; G.nightKills++;
       G.floatText('+' + e.d.reward + 'C', e.x, e.y - 1.2, '#9fffa0');
-      if (G.kills % C.fertPerKills === 0) { G.fert++; G.floatText('肥し+1', e.x, e.y - 1.8, '#d9a7ff'); }
-      if (e.kind === 'queen') { G.bosses++; G.bossKilledTonight = true; G.bossAlive = false; G.say('女王イナゴを倒したメモ!!やったメモーー!', 'cheer'); }
+      if (G.kills % C.fertPerKills === 0) { G.fert++; G.floatText('肥し+1', e.x, e.y - 1.8, '#d9a7ff'); G.emit('fertDrop', { x: e.x, y: e.y }); }
+      if (e.kind === 'queen') { G.bosses++; G.bossKilledTonight = true; G.bossAlive = false; G.emit('bossKill', { e }); G.say('女王イナゴを倒したメモ!!やったメモーー!', 'cheer'); }
     } else if (e.fsm.can('hurt')) e.fsm.send('hurt');
   };
   const live = (e) => e.hp > 0 && e.fsm.state !== 'die' && e.fsm.state !== 'dead';
@@ -425,12 +492,12 @@
         const c = e.target;
         if (!c || c.fsm.state === 'eaten' || c.fsm.state === 'picked' || !G.tile(c.x, c.y).c) { e.fsm.send('full'); e.mode = e.d.fly ? 'fly' : 'back'; e.target = null; return; }
         if (e.eatT >= C.eatTime) {
-          c.fsm.send('eat'); G.fxAt('fx.poison', c.x, c.y); e.eats++;
+          c.fsm.send('eat'); G.fxAt('fx.poison', c.x, c.y); e.eats++; G.emit('eat', { c, e });
           G.floatText(C.crops[c.crop].name + 'が食べられた!', c.x + 0.5, c.y - 0.3, '#ff8a8a');
           e.fsm.send('full'); e.target = null; e.mode = e.d.fly ? 'fly' : 'back';
         }
       } else if (e.eatT >= (e.d.boss ? C.houseHitTime * 2 : C.houseHitTime)) {
-        G.houseHp = Math.max(0, G.houseHp - e.d.dmg); G.houseHitT = 0.4;
+        G.houseHp = Math.max(0, G.houseHp - e.d.dmg); G.houseHitT = 0.4; G.emit('houseHit', { dmg: e.d.dmg, e });
         G.floatText('-' + e.d.dmg, houseC()[0], houseC()[1] - 1.5, '#ff5050');
         G.fxAt('fx.spark', C.house.x, C.house.y + 1);
         e.gone = true;
@@ -476,15 +543,33 @@
       let tgt = null, bd = R;
       for (const e of G.enemies) if (live(e)) { const dd = dist(b.x + 0.5, b.y + 0.5, e.x, e.y); if (dd <= bd) { bd = dd; tgt = e; } }
       if (!tgt) continue;
-      b.cd = d.interval;
+      b.cd = d.interval; b.shots = (b.shots || 0) + 1;
       if (b.fsm.can('fire')) b.fsm.send('fire');
-      b.shot = { x: tgt.x, y: tgt.y, t: 0.15 };
-      G.fx.push({ ref: d.fx, x: tgt.x, y: tgt.y, t: 0 });
-      if (d.dmg) {
-        if (d.splash) { for (const e of G.enemies) if (live(e) && dist(e.x, e.y, tgt.x, tgt.y) <= d.splash + 0.01) G.hurtEnemy(e, d.dmg); }
-        else G.hurtEnemy(tgt, d.dmg);
-      }
+      b.aim = Math.atan2(tgt.y - (b.y + 0.5), tgt.x - (b.x + 0.5));
+      // 弾: 飛んでいって当たった瞬間にダメージ(弾速 0 = 即着弾)
+      const sx = b.x + 0.5, sy = b.y + 0.3, sp = d.shotSpeed || 0;
+      const dur = sp ? Math.max(0.06, dist(sx, sy, tgt.x, tgt.y) / sp) : 0;
+      const sh = { b, d, tgt, x0: sx, y0: sy, x1: tgt.x, y1: tgt.y, t: 0, dur, arc: d.arc || 0 };
+      G.emit('shoot', { b, tgt, shot: sh });
+      if (dur) G.shots.push(sh); else impact(sh);
     }
+  }
+  function impact(sh) {
+    const { b, d } = sh;
+    if (sh.tgt && live(sh.tgt)) { sh.x1 = sh.tgt.x; sh.y1 = sh.tgt.y; }
+    G.fx.push({ ref: d.fx, x: sh.x1, y: sh.y1, t: 0 });
+    G.emit('impact', { b, x: sh.x1, y: sh.y1, d });
+    if (!d.dmg) return;
+    if (d.splash) { for (const e of G.enemies) if (live(e) && dist(e.x, e.y, sh.x1, sh.y1) <= d.splash + 0.01) G.hurtEnemy(e, d.dmg, b); }
+    else if (sh.tgt && live(sh.tgt)) G.hurtEnemy(sh.tgt, d.dmg, b);
+  }
+  function updateShots(dt) {
+    for (const sh of G.shots) {
+      sh.t += dt;
+      if (sh.tgt && live(sh.tgt)) { sh.x1 = sh.tgt.x; sh.y1 = sh.tgt.y; } // 追尾(当たり判定をやさしく)
+      if (sh.t >= sh.dur) { sh.done = true; impact(sh); }
+    }
+    G.shots = G.shots.filter((s) => !s.done);
   }
   // 夜の電力消費。尽きたら母屋から遠い順にワナを止める
   function drainPower(dt) {
@@ -508,7 +593,7 @@
       for (const e of G.enemies) if (live(e) && dist(hx, hy, e.x, e.y) <= C.guard.chase) { const d = dist(r.x, r.y, e.x, e.y); if (d < bd) { bd = d; tgt = e; } }
       if (!tgt) { if (r.fsm.state === 'guard') moveTo(r, r.postX, r.postY, C.guard.speed * dt); continue; }
       if (bd > C.guard.reach) { if (r.fsm.state === 'guard') { const dx = tgt.x - r.x; r.flip = dx < 0; moveTo(r, tgt.x, tgt.y, C.guard.speed * dt); } }
-      else if (r.cd <= 0 && r.fsm.state === 'guard') { r.fsm.send('attack'); r.cd = C.guard.interval; G.hurtEnemy(tgt, C.guard.dmg); G.fx.push({ ref: 'fx.spark', x: tgt.x, y: tgt.y, t: 0 }); }
+      else if (r.cd <= 0 && r.fsm.state === 'guard') { r.fsm.send('attack'); r.cd = C.guard.interval; G.emit('punch', { r, e: tgt }); G.hurtEnemy(tgt, C.guard.dmg); G.fx.push({ ref: 'fx.spark', x: tgt.x, y: tgt.y, t: 0 }); }
     }
   }
 
@@ -548,16 +633,18 @@
     if (G.spawnQueue.length) { G.spawnT -= dt; if (G.spawnT <= 0) { spawn(G.spawnQueue.shift()); G.spawnT = C.spawnInterval; } }
     for (const e of G.enemies) updateEnemy(e, dt);
     updateTraps(dt);
+    updateShots(dt);
     updateGuards(dt);
     drainPower(dt);
     G.enemies = G.enemies.filter((e) => !e.gone && e.fsm.state !== 'dead');
     if (G.houseHp <= 0) return G.gameOver();
-    if (!G.spawnQueue.length && !G.enemies.length) G.endNight();
+    if (!G.spawnQueue.length && !G.enemies.length && !G.shots.length) G.endNight();
   };
 
   G.endNight = function () {
-    G.enemies = []; G.spawnQueue = [];
-    if (G.bossKilledTonight) { G.phase = 'reward'; G.rewardChoices = G.rollRewards(); return; }
+    G.enemies = []; G.spawnQueue = []; G.shots = [];
+    G.emit('nightEnd', { kills: G.nightKills });
+    if (G.bossKilledTonight) { G.phase = 'reward'; G.rewardChoices = G.rollRewards(); G.emit('rewardOpen', {}); return; }
     G.startDay();
   };
   G.skipNight = function () { for (const e of G.enemies) if (live(e)) { e.hp = 1; G.hurtEnemy(e, 999); } G.spawnQueue = []; };
@@ -574,12 +661,13 @@
     if (r.kind === 'trap') G.unlocked.push(r.trap);
     if (r.kind === 'relic') G.relics[r.relic] += r.v;
     if (r.kind === 'item') G.fert += r.fert;
+    G.emit('reward', { r });
     G.startDay();
     G.say('「' + r.name + '」をゲットしたメモ!シーズン' + G.season() + 'の始まりメモ!');
   };
 
   G.gameOver = function () {
-    G.phase = 'over';
+    G.phase = 'over'; G.emit('gameOver', {});
     G.result = { days: G.day, sales: G.totalSales, research: G.day + G.bosses * C.researchPerBoss, bosses: G.bosses, kills: G.kills };
   };
 })();

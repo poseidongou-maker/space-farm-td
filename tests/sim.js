@@ -15,9 +15,9 @@ function el() {
 const els = {};
 const sb = { console, Math, JSON, Object, Array, String, Map, Set, Number, Error, Promise, setInterval: noop, clearInterval: noop, setTimeout: noop,
   location: { search: process.argv[2] || '' }, URLSearchParams, performance: { now: () => 0 }, requestAnimationFrame: (f) => { sb._raf = f; },
-  document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), body: el(), documentElement: el(), addEventListener: noop } };
+  document: { getElementById: (id) => (els[id] = els[id] || el()), createElement: () => el(), querySelector: () => null, body: el(), documentElement: el(), addEventListener: noop } };
 Object.assign(sb, { addEventListener: noop, innerWidth: 1280, innerHeight: 800 }); vm.createContext(sb); sb.window = sb;
-const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-critters.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-dice.js', 'src/game-ui.js', 'src/game-help.js', 'src/game-breed.js'];
+const files = ['src/core.js', 'data/sprites.js', 'data/states.js', 'src/game-config.js', 'src/game.js', 'src/game-critters.js', 'src/game-fx.js', 'src/game-menu.js', 'src/game-dice.js', 'src/game-ui.js', 'src/game-help.js', 'src/game-breed.js', 'src/game-fusion.js'];
 for (const f of files) vm.runInContext(fs.readFileSync(root + f, 'utf8'), sb, { filename: f });
 const SF = sb.SF, G = SF.game, C = SF.CFG, MN = SF.menu;
 const fail = (m) => { console.log('FAIL: ' + m); process.exitCode = 1; };
@@ -438,7 +438,7 @@ if (SF.errors.length) process.exitCode = 1;
   const guardRun = (nBots, kind) => {
     G.newRun(53); G.phase = 'day'; G.money = 9999; G.power = 99;
     for (let i = 1; i < nBots; i++) G.makeClone();
-    G.guardOn = true; G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
+    G.startNight(); G.diceWait = false; G.spawnQueue = []; G.enemies = [];
     const [hx, hy] = [C.house.x + 1, C.house.y + 1];
     const e = { kind, d: Object.assign({}, C.enemies[kind], { speed: 0 }), fsm: new SF.Fsm('enemy', kind), x: hx - 3, y: hy + 0.3, hp: 99999, maxHp: 99999, wp: 1, mode: 'path', target: null, eatT: 0, eats: 1, flip: false, slowT: 0, slow: 0, flashT: 0, kbx: 0, kby: 0 };
     G.enemies.push(e);
@@ -485,7 +485,6 @@ if (SF.errors.length) process.exitCode = 1;
   ok(SF.getAnim('beetle.flip') && SF.validate().length === 0, 'ひっくり返ったアニメ(beetle.flip)と状態の定義');
   console.log('beetle flip ok');
 }
-if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.exitCode = 1; }
 
 // ---- 床のワナ(1マス矢印・Uターン矢印・トリモチ)と家畜(宇宙ニワトリ・宇宙ウシ) ----
 {
@@ -690,5 +689,160 @@ if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.ex
   G.newRun(79);
   ok(B.st('turnip').xp === 0 && B.st('turnip').tr.size === 0, '新しいランでリセット');
   console.log('breed ok');
+}
+
+// ---- 品種改良のごほうび: ポイントを使うたびに売値 +priceBonus(どの軸・どちら側でも) ----
+{
+  const B = SF.breed, BC = C.breed;
+  G.newRun(81); G.phase = 'day';
+  B.st('turnip').xp = 200;
+  const p0 = B.basePrice('turnip');
+  ok(p0 === C.crops.turnip.price, '改良前はもとの売値 ' + p0);
+  ok(B.apply('turnip', Object.assign(B.zero(), { size: -1 })), '小さい側へ1段階');
+  const p1 = B.basePrice('turnip');
+  ok(p1 >= p0, '「売値 −」の側でも ごほうびで ±0 以上 (' + p0 + ' → ' + p1 + ')');
+  ok(B.apply('turnip', Object.assign(B.zero(), { size: -1, taste: 1 })), '甘い側へ1段階');
+  const p2 = B.basePrice('turnip'), want = Math.round(C.crops.turnip.price * (1 + BC.effects.size.a.price + BC.effects.taste.b.price + 2 * BC.priceBonus));
+  ok(p2 === want && p2 > p1, '2ポイントで ごほうび +' + Math.round(2 * BC.priceBonus * 100) + '% (' + p2 + ' = ' + want + ')');
+  ok(B.bonusText('turnip') === '改良+10%', '表示: ' + B.bonusText('turnip'));
+  ok(MN.subEntries('plant', 24, 5)[0].note.includes(p2 + 'C') && MN.subEntries('plant', 24, 5)[0].note.includes('改良+10%'), 'タネまきのメニューに新しい売値: ' + MN.subEntries('plant', 24, 5)[0].note);
+  // 植えた時のごほうびで売れる
+  G.ap = 99; A('plant', 23, 4, 'turnip');
+  ok(G.tile(23, 4).c.tr.pb === 2, '植えたタネにごほうびが入る');
+  G.tile(23, 4).c.days = 1; G.syncCrop(G.tile(23, 4).c); A('harvest', 23, 4);
+  const it = G.storage[G.storage.length - 1];
+  ok(G.price(it) === p2, '収穫した野菜の売値も ' + G.price(it));
+  // 一覧の「軽い」(売値の効果なし)でも上がる
+  B.st('corn').xp = 200; const c0 = B.basePrice('corn'); B.apply('corn', Object.assign(B.zero(), { weight: -1 }));
+  ok(B.basePrice('corn') === Math.round(C.crops.corn.price * (1 + BC.priceBonus)) && B.basePrice('corn') > c0, '軽いスターコーンも +5% (' + c0 + ' → ' + B.basePrice('corn') + ')');
+  console.log('breed price bonus ok:', p0, p1, p2);
+}
+
+// ---- 品種合成: サイコロ2つ・出目はシードで決まる・ぞろ目の特典・かけあわせが育って売れる ----
+{
+  const F = SF.fusion, FC = C.fusion;
+  ok(!!F && F.instant, '合成は Node ではすぐ決まる');
+  // 確率(36通りを数える)
+  for (const r of FC.recipes) { let n = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if ((a === b && a > 1) || (a !== b && a + b >= r.target)) n++; ok(Math.abs(F.odds(r) - n / 36) < 1e-9, r.id + ' 成功 ' + Math.round(n / 36 * 100) + '%'); }
+  ok(F.odds(F.recipeOf('kabucorn')) > F.odds(F.recipeOf('tomamelon')), 'むずかしいレシピは確率が低い');
+  ok(Object.keys(C.crops).filter((k) => C.crops[k].hybrid && !C.crops[k].gold).length === 6 && FC.recipes.every((r) => C.crops[r.id + '_g'] && C.crops[r.id + '_g'].price === Math.round(C.crops[r.id].price * FC.goldMult)), 'かけあわせ6種と黄金の品種');
+  // 4種類の組み合わせ6通りがぜんぶレシピにある
+  const bs = F.bases(); let pairs = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (F.recipe(bs[i], bs[j]) && F.recipe(bs[j], bs[i]) === F.recipe(bs[i], bs[j])) pairs++;
+  ok(bs.length === 4 && pairs === 6, '4種類の組み合わせ6通り');
+  // 決定性: 同じシードなら同じ出目の並び
+  const seq = (seed) => { G.newRun(seed); return [0, 1, 2, 3, 4, 5, 6, 7].map((n) => { const r = F.preroll(n); return r.a + '' + r.b + (r.bonus || ''); }).join(','); };
+  ok(seq(91) === seq(91) && seq(91) !== seq(92), '出目はシードと回数で決まる ' + seq(91));
+  // 確率の分布(たくさん振って、計算の確率に近い)
+  G.newRun(93); const rk = F.recipeOf('tomacorn'); let win = 0; const N = 3000;
+  for (let n = 0; n < N; n++) { const r = F.preroll(n); if (F.success(rk, r.a, r.b)) win++; }
+  ok(Math.abs(win / N - F.odds(rk)) < 0.04, 'たくさん振ると成功率が ' + Math.round(F.odds(rk) * 100) + '% に近い (' + Math.round(win / N * 100) + '%)');
+  // できない時
+  G.newRun(94); G.phase = 'day';
+  ok(F.check('turnip', 'turnip') && F.check('turnip', null) && F.check('tomato', 'melon'), 'できない: 同じタネ・1つだけ・タネがない (' + F.check('tomato', 'melon') + ')');
+  G.phase = 'night'; ok(F.check('turnip', 'corn'), '夜はできない'); G.phase = 'day';
+  const ap0 = G.ap;
+  // 失敗(合計が足りない): タネは半分戻る・しなびたタネ・3つで肥料
+  F.setForce(1, 2);
+  const s0 = Object.assign({}, G.seeds), m0 = G.money, fe0 = G.fert;
+  const r1 = F.start('turnip', 'corn');
+  ok(r1 && !r1.success && G.seeds.turnip === s0.turnip - 2 + 1 && G.seeds.corn === s0.corn - 2 + 1 && G.money === m0 - F.recipeOf('kabucorn').money && G.duds === 1, '失敗: タネ半分戻る・お金は使う・しなびたタネ (' + G.seeds.turnip + ')');
+  ok(G.ap === ap0, '合成は AP 0');
+  F.start('turnip', 'corn'); F.start('turnip', 'corn');
+  ok(G.duds === 3 && G.fert === fe0 + 1, 'しなびたタネ3つで肥料+1');
+  ok(!G.cropKnown('kabucorn') && !MN.subEntries('plant', 24, 5).some((e) => e.id === 'plant' && e.sprite === 'kabucorn'), '見つける前はメニューに出ない');
+  // 1-1: ずっこけ。タネは全部戻る
+  const s1 = Object.assign({}, G.seeds); F.setForce(1, 1);
+  const r2 = F.start('turnip', 'corn');
+  ok(r2.doubles && !r2.success && r2.bonus === 'pinzoro' && G.seeds.turnip === s1.turnip && G.seeds.corn === s1.corn && G.duds === 3, '1-1: 失敗だけどタネは全部もどる');
+  // ふつうの成功
+  F.setForce(3, 4);
+  const r3 = F.start('turnip', 'corn');
+  ok(r3.success && !r3.doubles && G.seeds.kabucorn === FC.yield && F.found('kabucorn') && r3.first, '合計7 ≥ 5 で成功: カブコーンのタネ +' + FC.yield);
+  ok(G.cropKeys().includes('kabucorn') && MN.subEntries('plant', 24, 5).some((e) => e.sprite === 'kabucorn'), '見つけたらタネまきのメニューに出る');
+  // ぞろ目(2-2〜5-5): 必ず成功 + 特典。目標 9 のトマメロンでも 2-2 で成功
+  G.seeds.tomato = 10; G.seeds.melon = 10; G.money = 9999;
+  F.setForce(2, 2);
+  const r4 = F.start('tomato', 'melon');
+  ok(r4.success && r4.sum < r4.target && (r4.bonus === 'gold' ? G.seeds.tomamelon_g === FC.yield : G.seeds.tomamelon === FC.yield + FC.bonusSeeds), 'ぞろ目 2-2 は合計4でも成功 + 特典 ' + r4.bonus);
+  // 6-6: 黄金 + タネ+2
+  const g0 = G.seeds.melocorn_g | 0; G.seeds.corn = 10; F.setForce(6, 6);
+  const r5 = F.start('corn', 'melon');
+  ok(r5.success && r5.bonus === 'jackpot' && G.seeds.melocorn_g === g0 + FC.yield + FC.bonusSeeds && F.found('melocorn') && F.found('melocorn_g'), '6-6 大当たり: 黄金のメロコーン +' + (FC.yield + FC.bonusSeeds));
+  // 特典の種類(force なし)がシードで決まる: 2〜5 のぞろ目が両方の特典を出す
+  F.setForce(null);
+  G.newRun(95); const kinds = new Set(); for (let n = 0; n < 400; n++) { const r = F.preroll(n); if (r.doubles) kinds.add(r.bonus); }
+  ok(kinds.has('gold') && kinds.has('seeds') && kinds.has('jackpot') && kinds.has('pinzoro'), 'ぞろ目の特典: ' + [...kinds].join(','));
+  // かけあわせが育って売れる・品種改良できる・完熟でタネ
+  G.newRun(96); G.phase = 'day'; G.ap = 99; G.money = 999; F.setForce(5, 6);
+  F.start('turnip', 'corn'); F.setForce(6, 6); G.seeds.tomato = 5; F.start('turnip', 'tomato'); F.setForce(null);
+  ok(G.seeds.kabucorn === FC.yield && G.seeds.tomakabu_g === FC.yield + FC.bonusSeeds, 'カブコーン・黄金のトマカブのタネ');
+  A('plant', 23, 4, 'kabucorn'); A('plant', 24, 4, 'tomakabu_g');
+  const kc = G.tile(23, 4).c, tg = G.tile(24, 4).c;
+  ok(kc && kc.fsm.variant === 'kabucorn' && tg && tg.fsm.variant === 'tomakabu_g', 'かけあわせを植えられる(絵もある)');
+  for (let d = 0; d < 3; d++) { G.startNight(); G.skipNight(); G.setSpeed(16); for (let i = 0; i < 3000 && G.phase === 'night'; i++) frame(); if (G.phase === 'reward') G.takeReward(G.rewardChoices[0]); }
+  ok(G.tile(23, 4).c && G.tile(23, 4).c.fsm.state === 'ripe' && G.tile(24, 4).c && G.tile(24, 4).c.fsm.state === 'ripe', 'かけあわせが育って完熟 (' + (G.tile(23, 4).c && G.tile(23, 4).c.fsm.state) + ')');
+  const sk = G.seeds.kabucorn, xk = SF.breed.st('kabucorn').xp; G.storage = [];
+  A('harvest', 23, 4); A('harvest', 24, 4);
+  ok(G.seeds.kabucorn === sk + C.harvestSeeds + C.crops.kabucorn.ripeSeeds && SF.breed.st('kabucorn').xp > xk, '完熟でタネが増える・熟練度がたまる');
+  const pk = G.price(G.storage.find((i) => i.crop === 'kabucorn')), pg = G.price(G.storage.find((i) => i.crop === 'tomakabu_g'));
+  ok(pk === C.crops.kabucorn.price && pg === Math.round(C.crops.tomakabu.price * FC.goldMult), '売値 カブコーン ' + pk + 'C・黄金のトマカブ ' + pg + 'C');
+  SF.breed.st('kabucorn').xp = 50; ok(SF.breed.apply('kabucorn', Object.assign(SF.breed.zero(), { size: 1 })) && SF.breed.name('kabucorn') === 'やや大きいカブコーン', 'かけあわせも品種改良できる: ' + SF.breed.name('kabucorn'));
+  ok(SF.validate().length === 0, 'SF.validate() 空');
+  G.newRun(97); ok(!F.found('kabucorn') && G.seeds.kabucorn === 0 && G.duds === 0, '新しいランで図鑑もリセット');
+  console.log('fusion ok');
+}
+
+// ---- まとめて収穫(完熟だけ / 育った野菜も全部)・AP 0 ----
+{
+  G.newRun(101); G.phase = 'day'; G.ap = 99;
+  const spots = [[23, 4], [24, 4], [23, 5], [24, 5], [25, 8]];
+  for (const [x, y] of spots) A('plant', x, y, 'turnip');
+  ok(G.checkBulk(false), '完熟がない時はできない: ' + G.checkBulk(false));
+  for (const [x, y] of spots.slice(0, 3)) { G.tile(x, y).c.days = 2; G.syncCrop(G.tile(x, y).c); }
+  for (const [x, y] of spots.slice(3)) { G.tile(x, y).c.days = 1; G.syncCrop(G.tile(x, y).c); }
+  ok(G.bulkTargets(false).length === 3 && G.bulkTargets(true).length === 5, '完熟3・育った2');
+  const ap = G.ap, st = G.storage.length, sd = G.seeds.turnip; let ev = null; G.on((t, d) => { if (t === 'bulkHarvest') ev = d; });
+  const out = G.bulkHarvest(false);
+  ok(out && out.length === 3 && G.storage.length === st + 3 && G.ap === ap, 'まとめて収穫: 完熟3つ・AP 0');
+  ok(G.seeds.turnip === sd + 3 * (C.harvestSeeds + C.crops.turnip.ripeSeeds) && spots.slice(0, 3).every(([x, y]) => !G.tile(x, y).c) && spots.slice(3).every(([x, y]) => G.tile(x, y).c), '完熟だけとって、育ったのは残る');
+  ok(ev && ev.list.length === 3 && ev.seeds === 9 && String(G.toastMsg).includes('まとめて収穫'), '演出のイベントとトースト: ' + G.toastMsg);
+  ok(G.checkBulk(false) && !G.checkBulk(true), '残りは「育った野菜も全部」で');
+  const out2 = G.bulkHarvest(true);
+  ok(out2 && out2.length === 2 && !G.crops().length, '育った野菜も全部');
+  ok(MN.entriesFor(23, 4) && SF.ui.cmd, 'メニュー');
+  A('plant', 23, 4, 'turnip'); G.tile(23, 4).c.days = 2; G.syncCrop(G.tile(23, 4).c);
+  const me = MN.entriesFor(23, 4).entries.find((e) => e.id === 'bulk');
+  ok(me && !me.err && me.cost.ap === 0, '作物のメニュー(リング)に【まとめて収穫】');
+  me.run(); ok(!G.tile(23, 4).c, 'メニューから まとめて収穫');
+  G.phase = 'night'; ok(G.checkBulk(true), '夜はできない'); G.phase = 'day';
+  console.log('bulk harvest ok');
+}
+
+// ---- 見張りはいつも ON(切り替えなし) ----
+{
+  G.newRun(102); G.phase = 'day'; G.money = 999; G.power = 99; G.makeClone();
+  ok(G.guardOn === undefined && !MN.entriesFor(C.house.x, C.house.y).entries.some((e) => e.id === 'guard'), '見張りの切り替えはない');
+  G.startNight(); G.diceWait = false;
+  ok(G.robots.every((r) => r.fsm.state === 'guard'), '夜はロボ全員が見張る');
+  ok(G.robotName(G.robots[0]) === 'ロボ1' && G.robotName(G.robots[1]) === 'ロボ2' && G.robotNo(G.robots[1]) === 2, 'ロボの番号: ロボ1・ロボ2');
+}
+
+// ---- 家畜を連続で放す(道具を持ったまま、いなくなるまで / ✕ で飛ばす) ----
+{
+  G.newRun(103); G.phase = 'day'; G.ap = 99; G.barn.chicken = 3;
+  const grass = []; for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) if (G.isPasture(x, y)) grass.push([x, y]);
+  const pas = MN.subEntries('pasture', grass[0][0], grass[0][1]).find((e) => e.id === 'rel-chicken');
+  pas.run();
+  ok(SF.ui.tool === 'pasture' && SF.ui.toolArg === 'chicken' && G.barn.chicken === 2, 'メニューから放すと道具を持ったまま');
+  SF.ui.tap(grass[0][0], grass[0][1]); // 同じマス(もういる) → ✕ で飛ばす
+  ok(SF.ui.tool === 'pasture' && G.barn.chicken === 2, 'いるマスは ✕(道具はそのまま)');
+  SF.ui.tap(23, 4); // 畑(芝生じゃない)
+  ok(SF.ui.tool === 'pasture' && G.barn.chicken === 2, '芝生でないマスも ✕');
+  SF.ui.tap(grass[1][0], grass[1][1]);
+  ok(G.barn.chicken === 1 && G.animalAt(grass[1][0], grass[1][1]) && SF.ui.tool === 'pasture', '続けてクリックで放せる');
+  SF.ui.tap(grass[2][0], grass[2][1]);
+  ok(G.barn.chicken === 0 && G.animals.length === 3 && !SF.ui.tool, 'いなくなったら道具をしまう (' + G.toastMsg + ')');
+  SF.ui.setTool('pasture', 'cow'); ok(SF.ui.tool === 'pasture', 'ウシの道具'); SF.ui.setTool(null);
+  console.log('continuous livestock ok');
 }
 if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.exitCode = 1; }

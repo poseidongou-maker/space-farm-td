@@ -21,11 +21,14 @@
   };
   B.reset = () => { G.breed = {}; };
   G.on((type) => { if (type === 'newRun') B.reset(); });
-  B.traits = (k) => Object.assign(zero(), B.st(k).tr); // 植えた時の写し
+  // 植えた時の写し。pb = 今までに使ったポイント(品種改良のごほうび: 1つにつき売値 +BC.priceBonus)
+  B.traits = (k) => Object.assign(zero(), B.st(k).tr, { pb: B.st(k).spent | 0 });
+  B.bonus = (tr) => (tr ? (tr.pb | 0) * (BC.priceBonus || 0) : 0);
   B.earned = (k) => { const xp = B.st(k).xp; return BC.thresholds.filter((t) => xp >= t).length; };
   B.points = (k) => B.earned(k) - B.st(k).spent;
   B.next = (k) => { const xp = B.st(k).xp; const t = BC.thresholds.find((v) => v > xp); return t == null ? null : t; };
   B.prevAt = (k) => { const xp = B.st(k).xp; let p = 0; for (const t of BC.thresholds) if (t <= xp) p = t; return p; };
+  const keys = () => (G.cropKeys ? G.cropKeys() : Object.keys(C.crops)); // 一覧に出す品種(合成で見つけたかけあわせも)
   B.total = () => Object.keys(C.crops).reduce((a, k) => a + Math.max(0, B.points(k)), 0);
 
   // =====================================================================
@@ -48,14 +51,16 @@
     cache.set(key, m);
     return m;
   };
-  B.priceMult = (tr) => (tr ? Math.max(0.2, 1 + B.mods(tr).price) : 1);
+  B.priceMult = (tr) => (tr ? Math.max(0.2, 1 + B.mods(tr).price + B.bonus(tr)) : 1); // 軸の効果 + 改良のごほうび
   B.eatMult = (tr) => (tr ? Math.max(0.3, 1 + B.mods(tr).eat) : 1);
   B.load = (tr) => (tr ? Math.max(0.3, 1 + B.mods(tr).load) : 1);
   B.smell = (tr) => (tr ? B.mods(tr).smell : 0);
   B.crow = (tr) => { if (!tr) return 0; const v = B.mods(tr).crow; return v >= BC.crowIgnore ? Infinity : v; };
   B.poorMult = (tr) => Math.min(1, C.poorSoilMult + (tr ? B.mods(tr).soil : 0));
   B.days = (k, tr) => { const d = C.crops[k].days; return Math.max(1, Math.round(d * (1 - B.mods(tr || B.st(k).tr).grow))); };
-  B.basePrice = (k, tr) => Math.round(C.crops[k].price * B.priceMult(tr || B.st(k).tr));
+  B.basePrice = (k, tr) => Math.round(C.crops[k].price * B.priceMult(tr || B.traits(k)));
+  // 「+10%」(改良のごほうびの表示。なければ '')
+  B.bonusText = (k) => { const b = B.bonus(B.traits(k)); return b ? '改良+' + Math.round(b * 100) + '%' : ''; };
 
   // =====================================================================
   // 名前: 強い順に2つまで。「やや大きい」「大きい」「とても大きい」、2つなら1つ目を「〜くて」でつなぐ
@@ -77,7 +82,7 @@
   B.cropName = (c) => B.name(c.crop, c.tr || zero());
   B.itemName = (it) => B.name(it.crop, it.tr || zero());
   // 「大きい+2・甘い+1」(表示用)
-  B.summary = (tr) => B.adjs(tr).map((d) => d.word + '+' + d.n).join('・');
+  B.summary = (tr) => B.adjs(tr).map((d) => d.word + '+' + d.n).join('・') + (B.bonus(tr) ? '・改良ごほうび 売値+' + Math.round(B.bonus(tr) * 100) + '%' : '');
 
   // 効果の説明(1行ずつ)。good = 得なこと
   const pct = (v) => Math.round(Math.abs(v) * 100) + '%';
@@ -153,7 +158,8 @@
     for (const a of AX) st.tr[a.id] = draft[a.id] | 0;
     const to = B.name(k);
     sfx('reward_pick');
-    G.say(from === to ? C.crops[k].name + 'の品種改良をしたメモ!' : '品種改良した!「' + from + '」が「' + to + '」になったメモ!次にまくタネから変わるメモ。');
+    const bt = '売値は ' + B.basePrice(k) + 'C(改良のごほうび +' + Math.round(B.bonus(B.traits(k)) * 100) + '%)';
+    G.say(from === to ? C.crops[k].name + 'の品種改良をしたメモ!' + bt + 'メモ。' : '品種改良した!「' + from + '」が「' + to + '」になったメモ!' + bt + '。次にまくタネから変わるメモ。');
     G.emit('breed', { crop: k });
     return true;
   };
@@ -171,13 +177,18 @@
     return e;
   }
   const box = stage ? el('div', 'brd hidden', stage) : null;
-  let open = false, sel = Object.keys(C.crops)[0], draft = null, pausedBefore = false;
+  let open = false, sel = Object.keys(C.crops)[0], draft = null, pausedBefore = false, tab = 'breed';
   B.isOpen = () => open;
+  B.tab = () => tab;
+  // タブ: 'breed' = 品種改良 / 'fuse' = 品種合成(src/game-fusion.js が中身を作る)
+  B.setTab = function (t) { if (t !== 'fuse' || SF.fusion) tab = t; if (open) render(); };
+  B.render = () => render();
   B.selected = () => sel;
   B.draft = () => draft;
-  B.open = function (k) {
+  B.open = function (k, t) {
     if (!box || G.phase === 'title' || G.phase === 'over') return false;
     if (k && C.crops[k]) sel = k;
+    tab = t === 'fuse' && SF.fusion ? 'fuse' : 'breed';
     draft = B.traits(sel);
     if (!open) { pausedBefore = !!G.paused; G.paused = true; sfx('ui_open'); }
     open = true; render();
@@ -189,7 +200,7 @@
     G.paused = pausedBefore || !!(SF.help && SF.help.isOpen && SF.help.isOpen());
     sfx('ui_close', { volume: 0.6 });
   };
-  B.toggle = (k) => (open ? B.close() : B.open(k));
+  B.toggle = (k, t) => (open && (!t || t === tab) ? B.close() : B.open(k, t));
   function pick(k) { sel = k; draft = B.traits(k); render(); sfx('ui_select', { volume: 0.5 }); }
   // 軸を1段階動かす(d = -1: a 側へ / +1: b 側へ)。決めるまではただの下書き
   B.step = function (axis, d) {
@@ -212,14 +223,26 @@
     const f = nx == null ? 1 : (st.xp - pv) / (nx - pv);
     return `<span class="bxpbar"><i style="width:${Math.round(f * 100)}%"></i></span>`;
   }
+  // パネルの上のタブ
+  function tabsHtml() {
+    if (!SF.fusion) return `<b class="bt">${MN.icon('seed')} 品種改良</b>`;
+    return `<span class="btabs"><button class="btab ${tab === 'breed' ? 'on' : ''}" data-tab="breed">${MN.icon('seed')} 品種改良</button>` +
+      `<button class="btab ${tab === 'fuse' ? 'on' : ''}" data-tab="fuse">🎲 品種合成${SF.fusion.badge ? SF.fusion.badge() : ''}</button></span>`;
+  }
   function render() {
     if (!open || !box) return;
+    if (tab === 'fuse' && SF.fusion) {
+      box.className = 'brd';
+      box.innerHTML = `<div class="bpanel fuse"><div class="bhead">${tabsHtml()}<span class="bsub">ちがうタネ2つを合わせて、新しい品種を生む(サイコロ2つ・AP 0・昼だけ)</span><button class="x" title="とじる (Esc / K)">×</button></div>` + SF.fusion.html() + '</div>';
+      return;
+    }
     const k = sel, st = B.st(k), pts = B.points(k), cost = B.cost(k, draft), nx = B.next(k);
+    const dtr = Object.assign({}, draft, { pb: (st.spent | 0) + cost }); // 決めたら使うポイントも入れた売値
     const cur = B.name(k), nw = B.name(k, draft), changed = cost > 0;
-    const list = Object.keys(C.crops).map((c, i) => {
+    const list = keys().map((c, i) => {
       const p = B.points(c);
       return `<button class="bcrop ${c === k ? 'on' : ''}" data-k="${c}">${SP(c, 'bsm', lookStyle(B.st(c).tr))}<span class="bcn"><b>${C.crops[c].name}</b><small>熟練度 ${B.st(c).xp}</small>${bar(c)}</span>` +
-        (p > 0 ? `<span class="bdot">${p}</span>` : '') + `<kbd>${i + 1}</kbd></button>`;
+        (p > 0 ? `<span class="bdot">${p}</span>` : '') + (i < 9 ? `<kbd>${i + 1}</kbd>` : '') + `</button>`;
     }).join('');
     const rows = AX.map((a) => {
       const lv = draft[a.id] | 0, cv = st.tr[a.id] | 0;
@@ -238,13 +261,17 @@
     }).join('');
     const m = B.mods(draft), tot = B.lines(m);
     const d0 = C.crops[k].days, dd = B.days(k, draft);
-    const sum = `<span>売値 <b>${B.basePrice(k, draft)}C</b><small>(元 ${C.crops[k].price}C)</small></span><span>育つ <b>${dd}日</b><small>(元 ${d0}日)</small></span>` +
+    const bon = B.bonus(dtr), bon0 = B.bonus(B.traits(k));
+    const sum = `<span class="bprice">売値 <b>${B.basePrice(k, dtr)}C</b><small>(元 ${C.crops[k].price}C${changed && B.basePrice(k, dtr) !== B.basePrice(k) ? '・今 ' + B.basePrice(k) + 'C' : ''})</small></span>` +
+      `<span class="bbonus ${bon > bon0 ? 'up' : ''}">改良のごほうび <b>+${Math.round(bon * 100)}%</b><small>(1ポイント +${Math.round((BC.priceBonus || 0) * 100)}%)</small></span>`;
+    const sum2 = `<span>育つ <b>${dd}日</b><small>(元 ${d0}日)</small></span>` +
       (m.smell ? `<span>におい <b>${m.smell > 0 ? '+' : ''}${m.smell}マス</b></span>` : '') + (m.eat ? `<span>食べる時間 <b>×${B.eatMult(draft).toFixed(2)}</b></span>` : '') +
       (m.load ? `<span>ロケット <b>1回 約${Math.floor(C.rocket.capacity / B.load(draft) + 1e-9)}個</b></span>` : '') +
       (m.crow ? `<span>カラス <b>${LINES.crow(m.crow).t}</b></span>` : '') + (m.soil ? `<span><b>${LINES.soil(m.soil).t}</b></span>` : '');
+    const sumAll = sum + sum2;
     const err = changed ? B.checkApply(k, draft) : null;
     box.className = 'brd';
-    box.innerHTML = `<div class="bpanel"><div class="bhead"><b class="bt">${MN.icon('seed')} 品種改良</b><span class="bsub">収穫するほど熟練度がたまり、ポイントで性質を変えられる(AP 0・次にまくタネから)</span><button class="x" title="とじる (Esc / K)">×</button></div>` +
+    box.innerHTML = `<div class="bpanel"><div class="bhead">${tabsHtml()}<span class="bsub">収穫するほど熟練度がたまり、ポイントで性質を変えられる(AP 0・次にまくタネから)</span><button class="x" title="とじる (Esc / K)">×</button></div>` +
       `<div class="bmain"><div class="bside"><div class="blist">${list}</div>` +
       `<div class="bnav"><button class="bok next" ${changed && !err ? '' : 'disabled'} title="${err || ''}">${changed ? '品種改良する<small>ポイント −' + cost + '</small>' : '◀ ▶ で性質を選ぶ'}</button><button class="breset" ${changed ? '' : 'disabled'}>元に戻す</button></div></div><div class="bdet">` +
       `<div class="btop"><div class="bpic">${SP(k, 'bbig', lookStyle(draft))}</div><div class="binfo">` +
@@ -252,7 +279,7 @@
       `<div class="bxp">熟練度 <b>${st.xp}</b> ${bar(k)} ${nx == null ? '最大!' : '次のポイントまで あと<b>' + (nx - st.xp) + '</b><span class="hint">(収穫1・完熟+1)</span>'}</div>` +
       `<div class="bpts">使えるポイント <b class="pn">${pts}</b>${changed ? ` <span class="use">この変更で −${cost}</span>` : ''}</div></div></div>` +
       `<div class="baxes">${rows}</div>` +
-      `<div class="bsum">${sum}${tot.length ? '' : '<span class="n">まだ ふつうの品種メモ</span>'}</div>` +
+      `<div class="bsum">${sumAll}${tot.length || bon ? '' : '<span class="n">まだ ふつうの品種メモ</span>'}</div>` +
       `</div></div></div>`;
   }
   if (box) {
@@ -260,6 +287,8 @@
       const t = e.target && e.target.closest ? e.target.closest('button') : null;
       if (!t) { if (e.target === box) B.close(); return; }
       if (t.classList.contains('x')) return B.close();
+      if (t.dataset.tab) { B.setTab(t.dataset.tab); sfx('ui_select', { volume: 0.5 }); return; }
+      if (tab === 'fuse' && SF.fusion) return SF.fusion.click(t);
       if (t.classList.contains('bcrop')) return pick(t.dataset.k);
       if (t.dataset.a) return B.step(t.dataset.a, +t.dataset.d);
       if (t.classList.contains('breset')) { draft = B.traits(sel); render(); return; }
@@ -293,9 +322,12 @@
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
     const k = e.key;
+    if (SF.dice && SF.dice.ui && SF.dice.ui.isOpen()) return; // 合成のサイコロを振っている間はサイコロへ
     if (open) {
       if (k === 'Escape' || k === 'k' || k === 'K') B.close();
-      else if (/^[1-9]$/.test(k) && Object.keys(C.crops)[+k - 1]) pick(Object.keys(C.crops)[+k - 1]);
+      else if (k === 'Tab' && SF.fusion) B.setTab(tab === 'fuse' ? 'breed' : 'fuse');
+      else if (tab === 'fuse' && SF.fusion) SF.fusion.key(e);
+      else if (/^[1-9]$/.test(k) && keys()[+k - 1]) pick(keys()[+k - 1]);
       else if (k === 'Enter') { if (B.cost(sel, draft) > 0 && B.apply(sel, draft)) { draft = B.traits(sel); render(); } }
       e.preventDefault(); e.stopImmediatePropagation(); return;
     }

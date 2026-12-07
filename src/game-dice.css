@@ -85,3 +85,13 @@
 @keyframes dzBlink { 50% { opacity: .45; } }
 /* 夕方のまとめカード(game-help.js)のサイコロの印 */
 .pcard .dcIc { image-rendering: pixelated; background-size: 100% 100%; }
+/* 品種合成(src/game-fusion.js)で使う時: 品種改良パネル(.brd z-index 46)の上に出す */
+#dice.fuse { z-index: 60; background: radial-gradient(ellipse at 50% 55%, #163a28f4, #06140cfc 75%); }
+#dice.fuse .dz-badge { background: linear-gradient(#2a7a40, #14481f); border-color: #b0ff90; color: #eaffc0; }
+.dz-art { position: absolute; left: 3%; top: 4%; pointer-events: none; } /* 生まれた品種(テーブルの左。サイコロ・ぞろ目の文字と重ならない) */
+.fz-born { display: flex; flex-direction: column; align-items: center; animation: fzBorn .7s .35s cubic-bezier(.2, 1.8, .4, 1) both; }
+.fz-born .spr { width: 26cqmin; height: 26cqmin; image-rendering: pixelated; filter: drop-shadow(0 0 2cqmin #b0ff90); }
+.fz-born.gold .spr { filter: drop-shadow(0 0 3cqmin #ffd040) brightness(1.1); }
+.fz-born b { font-weight: 900; font-size: max(22px, 5cqmin); color: #ffe060; text-shadow: 0 .4cqmin 0 #a03010; margin-top: -2cqmin; }
+@keyframes fzBorn { from { transform: translateY(8cqh) scale(0) rotate(-30deg); opacity: 0; } to { transform: none; opacity: 1; } }
+#dice.fuse.reveal .dz-sum { top: auto; bottom: -2%; }

@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await ev(() => { localStorage.setItem('sf_tut_done', '1'); localStorage.setItem('sf_intro_seen', '1'); });
   await page.reload(); await sleep(500);
   await page.click('#modal .start'); await sleep(600);
-  await ev(() => { const G = SF.game; G.money += 500; G.ap += 30; for (const [x, y] of [[3, 4], [4, 4], [23, 4], [24, 4]]) G.tile(x, y).soil = 1; G.bver++; for (const k in G.seeds) G.seeds[k] = 5; });
+  await ev(() => { const G = SF.game; G.money += 500; G.ap += 30; for (const [x, y] of [[3, 4], [4, 4], [23, 4], [24, 4]]) G.tile(x, y).soil = 1; G.bver++; for (const k in G.seeds) if (!SF.CFG.crops[k].hybrid) G.seeds[k] = 5; });
   const rect = (sel) => ev((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }, sel);
   const subKind = () => ev(() => { const c = SF.menu.current(); return c && c.sub != null ? c.data.entries[c.sub].sub : null; });
   const openAt = async (x, y) => {
@@ -119,7 +119,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ===== リングコマンド =====
   await page.goto(base); await sleep(500);
   await page.click('#modal .start'); await sleep(2600);
-  await ev(() => { const G = SF.game; G.money += 500; G.ap += 30; for (const [x, y] of [[23, 4], [24, 4]]) G.tile(x, y).soil = 1; G.tile(20, 8).soil = 0; G.tile(21, 9).soil = 0; G.bver++; for (const k in G.seeds) G.seeds[k] = 5; });
+  await ev(() => { const G = SF.game; G.money += 500; G.ap += 30; for (const [x, y] of [[23, 4], [24, 4]]) G.tile(x, y).soil = 1; G.tile(20, 8).soil = 0; G.tile(21, 9).soil = 0; G.bver++; for (const k in G.seeds) if (!SF.CFG.crops[k].hybrid) G.seeds[k] = 5; });
   ok(await ev(() => SF.ring && SF.ring.style() === 'ring'), 'リング: ふだんは menuStyle = ring');
   const cur = () => ev(() => { const c = SF.menu.current(); return c && { ring: c.ring, level: c.level, front: c.front, ids: c.items.map((e) => e.id), frontId: c.items[c.front] && c.items[c.front].id }; });
   const itemRect = (i) => rect(`#ctx .rlevel[data-kind] .ritem[data-i="${i}"]`);

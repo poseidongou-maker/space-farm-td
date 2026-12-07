@@ -53,6 +53,103 @@ def melon(c, sway, ripe=False, m=True):
 
 CROPS = {'turnip': turnip, 'corn': corn, 'tomato': tomato, 'melon': melon}
 
+# ---- 品種合成(src/game-fusion.js)で生まれるかけあわせの作物。親の特徴を1つずつ組み合わせる ----
+def _bulb(c, body, shade, top=None, r=3.1, net=None):
+    """カブ形の実(下がふくらんだ丸)。top = 肩の色、net = 網目の色(メロン風)"""
+    c.ell(8, 11.5, r, 2.8, body, shade=shade)
+    if top:
+        for x in range(3, 13):
+            for y in range(8, 10):
+                if c.get(x, y) in (body, shade): c.px(x, y, top)
+    if net:
+        for (x, y) in ((6, 10), (7, 11), (8, 12), (9, 11), (10, 10), (7, 13), (9, 13), (8, 10)):
+            if c.get(x, y) in (body, shade): c.px(x, y, net)
+    c.px(8, 14, body); c.px(8, 15, shade)
+    return c
+
+def _tuft(c, s, calyx=False):
+    """カブの葉(3枚)。calyx = トマトのへた(緑の星)を根元に"""
+    c.line(7, 9, 5 + s, 4, 'N'); c.line(8, 9, 9 + s, 3, 'n'); c.line(9, 9, 12 + s, 5, 'N')
+    c.ell(5 + s, 4, 1.6, 1.2, 'n'); c.ell(9 + s, 3, 1.6, 1.4, 'e', shade='n'); c.ell(12 + s, 5, 1.6, 1.2, 'n')
+    if calyx:
+        for (x, y) in ((6, 8), (7, 7), (8, 8), (9, 7), (10, 8)): c.px(x, y, 'N')
+    return c
+
+def kabucorn(c, sway, ripe=False, m=True):
+    """カブコーン: カブの実から、葉の代わりにトウモロコシの茎と小さな穂が生える"""
+    if m: mound(c)
+    s = sway
+    c.rect(7, 3, 2, 6, 'N'); c.rect(7, 3, 1, 6, 'n')
+    c.line(7, 7, 3 + s, 5, 'n'); c.ell(3 + s, 5, 1.4, 1.1, 'e', shade='n')
+    c.px(7 + (s > 0), 1, 'e'); c.px(8, 2, 'e')
+    top = 2 if ripe else 3
+    c.rect(9, top, 3, 4, 'y'); c.rect(11, top + 1, 1, 3, 'O')
+    for y in range(top, top + 4, 2): c.px(10, y, 'h')
+    c.line(9, top + 4, 9, top + 2, 'n')
+    _bulb(c, 'w', 'u', top='v', r=3.6 if ripe else 3.1)
+    c.px(6, 9, 'p')
+    return c
+
+def tomakabu(c, sway, ripe=False, m=True):
+    """トマカブ: カブの形でトマトの赤。根元にトマトのへた"""
+    if m: mound(c)
+    _tuft(c, sway)
+    _bulb(c, 'r', 'R', r=3.6 if ripe else 3.1)
+    for (x, y) in ((6, 8), (7, 7), (8, 8), (9, 7), (10, 8)): c.px(x, y, 'N')
+    c.px(6, 10, 'w'); c.px(6, 11, 'f')
+    return c
+
+def kabumelon(c, sway, ripe=False, m=True):
+    """メロカブ: カブの形で、メロンの青緑と白い網目"""
+    if m: mound(c)
+    _tuft(c, sway)
+    _bulb(c, 't', 'T', r=3.6 if ripe else 3.1, net='c')
+    c.px(6, 9, 'w')
+    return c
+
+def _cob(c, sway, ripe, body, shade, hi, ex=None):
+    c.rect(7, 3, 2, 11, 'N'); c.rect(7, 3, 1, 11, 'n')
+    s = sway
+    c.line(7, 9, 3 + s, 6, 'n'); c.line(8, 7, 12 + s, 4, 'n'); c.line(7, 12, 3 + s, 11, 'N'); c.line(8, 11, 13 + s, 9, 'N')
+    c.px(7 + (s > 0), 1, 'e'); c.px(8, 2, 'e')
+    top = 4 if ripe else 5
+    c.rect(9, top, 3, 6, body); c.rect(11, top + 1, 1, 5, shade)
+    for y in range(top, top + 6, 2): c.px(10, y, hi)
+    if ex: ex(c, top)
+    c.line(9, top + 6, 9, top + 3, 'n'); c.px(12, top + 5, 'n')
+    return c
+
+def tomacorn(c, sway, ripe=False, m=True):
+    """トマコーン: トウモロコシの穂が、つやつやのトマトの粒"""
+    if m: mound(c)
+    def ex(c, top):
+        c.px(9, top + 1, 'w'); c.px(9, top + 4, 'f')
+        c.ell(4, 13, 1.6, 1.4, 'r', shade='R'); c.px(3, 12, 'w'); c.px(4, 11, 'N')   # 足もとに小さなトマト
+    return _cob(c, sway, ripe, 'r', 'R', 'f', ex)
+
+def melocorn(c, sway, ripe=False, m=True):
+    """メロコーン: トウモロコシの穂が、メロンの網目もよう"""
+    if m: mound(c)
+    def ex(c, top):
+        for y in range(top + 1, top + 6, 2): c.px(9, y, 'c'); c.px(11, y - 1, 'c')
+    return _cob(c, sway, ripe, 't', 'T', 'c', ex)
+
+def tomamelon(c, sway, ripe=False, m=True):
+    """トマメロン: メロンの形と網目で、トマトの赤。てっぺんにへた"""
+    if m: mound(c)
+    c.line(2, 13, 5, 11, 'N'); c.ell(3 + sway, 10, 1.8, 1.4, 'n'); c.ell(13 - sway, 11, 1.8, 1.4, 'n')
+    top = 5 if ripe else 6
+    pts = [" ..rr.. ", ".rfrrR.", "rfwrRrR", "rrfRrRR", "RrRrRRR", ".RRrRR.", "..RRR.."]
+    for j, r in enumerate(pts):
+        for i, ch in enumerate(r):
+            if ch not in '. ': c.px(4 + i, top + j, ch)
+    for (x, y) in ((6, top - 1), (7, top - 2), (8, top - 1), (9, top - 2), (10, top - 1)): c.px(x, y, 'N')
+    c.px(8, top - 3, 'n')
+    return c
+
+HYBRIDS = {'kabucorn': kabucorn, 'tomakabu': tomakabu, 'kabumelon': kabumelon, 'tomacorn': tomacorn, 'melocorn': melocorn, 'tomamelon': tomamelon}
+CROPS.update(HYBRIDS)
+
 def bend(cv, lean, pivot):
     """wind bend: rows above `pivot` slide sideways, more toward the top (lean = px at row 0)"""
     c = Cv(cv.w, cv.h)
@@ -62,7 +159,8 @@ def bend(cv, lean, pivot):
             if cv.g[y][x] != '.': c.px(x + o, y, cv.g[y][x])
     return c
 
-PIVOT = {'turnip': 9, 'corn': 14, 'tomato': 14, 'melon': 12}
+PIVOT = {'turnip': 9, 'corn': 14, 'tomato': 14, 'melon': 12,
+         'kabucorn': 10, 'tomakabu': 9, 'kabumelon': 9, 'tomacorn': 14, 'melocorn': 14, 'tomamelon': 12}
 
 def plant(f, sway, ripe=False, sx=1.0, sy=1.0, lean=0, pivot=14):
     p = f(Cv(), sway, ripe, m=False)
@@ -77,7 +175,29 @@ RIPE = {
     'corn':   {'y': 'F', 'O': 'I', 'h': 'H', 'e': 'j'},       # 金色〜だいだいの粒、茶色くなったひげ
     'tomato': {'r': 'E', 'R': 'J', 'w': '1'},               # 深い赤(つやも赤みがかる)
     'melon':  {'t': 'Y', 'T': 'Z', 'c': 'i'},                 # 黄緑に色づいて、あたたかい網目
+    # かけあわせ(親の完熟の色を合わせる)
+    'kabucorn':  {'v': 'a', 'P': 'A', 'w': 'W', 'y': 'F', 'O': 'I', 'h': 'H'},
+    'tomakabu':  {'r': 'E', 'R': 'J', 'w': '1'},
+    'kabumelon': {'t': 'Y', 'T': 'Z', 'c': 'i'},
+    'tomacorn':  {'r': 'E', 'R': 'J', 'w': '1', 'e': 'j'},
+    'melocorn':  {'t': 'Y', 'T': 'Z', 'c': 'i', 'e': 'j'},
+    'tomamelon': {'r': 'E', 'R': 'J', 'w': '1', 'f': '1'},
 }
+# 黄金の品種(合成のぞろ目): 実の色を金色に(葉は緑のまま)
+GOLD = {'w': 'h', 'W': 'h', 'u': 'y', 'U': 'o', 'v': 'y', 'P': 'o', 'p': 'h', 'a': 'o', 'A': 'O', 'r': 'y', 'R': 'O', 'E': 'y', 'J': 'O', 'f': 'h', '1': 'h',
+        't': 'y', 'T': 'o', 'c': 'h', 'Y': 'y', 'Z': 'o', 'i': 'h', 'y': 'h', 'O': 'o', 'F': 'y', 'I': 'O', 'H': 'h'}
+def gold_sprite(kind):
+    fr = crop_sprite(kind)
+    out = {}
+    for aid, (fps, loop, cs) in fr.items():
+        frames = []
+        for i, c in enumerate(cs):
+            g = c.recolor(GOLD)
+            if aid in ('grown', 'ripe', 'seed'):   # きらきら
+                x, y = ORBIT[(i * 3) % 8]; g.px(x, y, 'w')
+            frames.append(g)
+        out[aid] = (fps, loop, frames)
+    return out
 
 ORBIT = [(3, 3), (8, 1), (13, 3), (14, 8), (12, 12), (4, 12), (2, 8), (3, 5)]
 

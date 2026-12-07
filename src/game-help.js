@@ -170,14 +170,16 @@
       [SP('pipe'), 'パイプ', '水を遠くへ'], [SP('pole'), '電柱', '電線を遠くへ'], [SP('refinery'), '精製機', '野菜→燃料'],
       [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く・ビートルをひっくり返す'],
       [SP('arrow_w.idle'), '1マス矢印', '道に置く床。のった敵を矢印の向きへ1マス押し戻す'], [SP('uturn.idle'), 'Uターン矢印', '道に置く床。回れ右 → 前の曲がり角まで戻る'], [SP('mochi.idle'), 'トリモチ', '道に置く床。' + C.buildings.mochi.time + '秒ジタバタ・一晩' + C.buildings.mochi.charges + '回'], [I('slow'), '動かすワナ', '矢印・Uターンは1枚につき同じ敵に一晩1回(複数置けばそれぞれ1回)。女王・カラスには効かない'],
-    ]) + sec('作物・敵', Object.keys(C.crops).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
+    ]) + sec('作物・敵', Object.keys(C.crops).filter((k) => !C.crops[k].hybrid).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
       [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('beetle.flip'), 'ビートルの弱点', 'かかし灯台の光でひっくり返る: ' + C.beetleFlip.time + '秒 装甲0・ダメージ×' + C.beetleFlip.dmgMult], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
       [SP('chicken.walk'), '宇宙ニワトリ', '3日目から。作物をつつく。倒すと' + Math.round(C.enemies.chicken.tame * 100) + '%で家畜に'], [SP('cow.walk'), '宇宙ウシ', '4日目から。のっそり母屋へ。倒すと' + Math.round(C.enemies.cow.tame * 100) + '%で家畜に'], [SP('chicken.stuck'), 'ジタバタ', 'トリモチにくっついて動けない'],
       [SP('chicken.idle'), '家畜', '緑の芝生に放す(AP 1)。毎朝 卵・牛乳'], [I('egg'), '卵', 'ロケットで' + C.livestock.goods.egg.price + 'C'], [I('milk'), '牛乳', 'ロケットで' + C.livestock.goods.milk.price + 'C'],
     ])) + sec('土と しるし', [
       [SP('tile.waste'), '荒れ地', '耕すと ふつう土'], [SP('tile.plain'), 'ふつう土', 'タネがまける'], [SP('tile.rich'), '栄養土', '肥料1回'], [SP('tile.best'), '特上土', '肥料2回'],
       [I('harvest'), '収穫', '育った作物をダブルクリック(AP 0)'],
-      [I('seed'), '品種改良', '収穫で熟練度 → ポイントで 小さい⇔大きい・軽い⇔重い・辛い⇔甘い・渋い⇔淡い(AP 0・【品種】/ K)'],
+      [I('seed'), '品種改良', '収穫で熟練度 → ポイントで 小さい⇔大きい・軽い⇔重い・辛い⇔甘い・渋い⇔淡い(AP 0・【品種】/ K)。ポイント1つごとに売値 +' + Math.round(C.breed.priceBonus * 100) + '%'],
+      [I('seed'), '品種合成', 'ちがうタネ2つ + サイコロ2つ。合計が目標以上で新しい品種(図鑑)。ぞろ目は必ず成功 + 特典、6-6 は大当たり(AP 0・【合成】/ J)'],
+      [I('harvest'), 'まとめて収穫', '完熟の野菜をいっぺんに(AP 0・G、Shift+G で育った野菜も全部)'],
       [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('bot'), 'ロボの範囲', '点線の四角。中の作業は AP 1、外は AP 2'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
     ]);
   }
@@ -525,7 +527,7 @@
     const dry = G.crops().filter((c) => c.dry).length;
     const gen = G.count('solar') * C.buildings.solar.gen;
     const todo = [];
-    if (ripe) todo.push('育った作物を<b>ダブルクリックで収穫</b>');
+    if (ripe) todo.push(G.bulkTargets(false).length > 1 ? '完熟の野菜は<b>【まとめて収穫】</b>(G)でいっぺんに' : '育った作物を<b>ダブルクリックで収穫</b>');
     if (G.storage.length + ripe > 0 && G.rocket.fsm.state === 'idle') todo.push('<b>ロケット</b>で売る');
     if (dry) todo.push('水が届かない畑に<b>パイプ</b>');
     if (G.isBossDay()) todo.push('今夜は<b>ボス</b>!ワナを増やす');
@@ -615,7 +617,7 @@
       case 'morning': {
         if (!d.first && (!AUTO || Q.has('cards'))) queueCard(morningCard(), 2.1);
         night = null;
-        const ripe = G.crops().find((c) => c.fsm.state === 'ripe'); if (ripe) hint('ripe', '完熟!ダブルクリックで収穫、タネが増える', [ripe.x, ripe.y]);
+        const ripe = G.crops().find((c) => c.fsm.state === 'ripe'); if (ripe) hint('ripe', G.bulkTargets(false).length > 1 ? '完熟!【まとめて収穫】(G)で全部いっぺんに' : '完熟!ダブルクリックで収穫、タネが増える', [ripe.x, ripe.y]);
         else { const gr = G.crops().find((c) => c.fsm.state === 'grown'); if (gr) hint('grown', '育った!ダブルクリックで収穫', [gr.x, gr.y]); }
         const dry = G.crops().find((c) => c.dry); if (dry) hint('dry', '水が届いてない…育たないメモ', [dry.x, dry.y]);
         break;

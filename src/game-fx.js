@@ -18,6 +18,7 @@
   FX.slowT = 0;        // スローモーション(実時間の残り秒)
   FX.warnT = 0;        // ボス出現の赤い点滅(実時間の残り秒)
   let coins = [];      // HUD へ飛ぶコイン(画面の座標)
+  let pops = [];       // まとめて収穫の「ポン!」の順番待ち { h: 収穫したもの, t(マイナスの間は待つ), i, n }
   let shakeA = 0, shakeT = 0;
   FX.sky = 0;          // 0=昼 0.35=夕方 1=夜
   FX.rocket = null;    // { mode: 'up' | 'down', t }
@@ -61,7 +62,7 @@
   // ---------- ゲームのイベント → 演出 ----------
   G.on(function (type, d) {
     switch (type) {
-      case 'newRun': parts = []; coins = []; amb = []; banners = []; puffs = []; FX.rocket = null; FX.slowT = 0; FX.warnT = 0; morningBanner(); break;
+      case 'newRun': pops = []; parts = []; coins = []; amb = []; banners = []; puffs = []; FX.rocket = null; FX.slowT = 0; FX.warnT = 0; morningBanner(); break;
       case 'morning': if (!d.first) morningBanner(); break;
       case 'night': {
         const boss = G.bossAlive;
@@ -214,6 +215,13 @@
       case 'boss': FX.shake(J.shakeBoss, 1.0); FX.warnT = 2.8; banner('WARNING!!', '女王イナゴ 出現', '#ff3050', 2.8, { warn: true }); break;
       case 'eaten': burst(px(d.c.x + 0.5), py(d.c.y + 0.5) - 4, 8, ['#5ad040', '#8a6a40'], { s0: 10, s1: 30, extra: { g: 100 } }); break;
       case 'rocketLaunch': FX.rocket = { mode: 'up', t: 0 }; break;
+      case 'bulkHarvest': { // まとめて収穫: 1つずつ、すばやくポンポンと飛び出す(ゲームの中身はもう収穫済み。これは見た目だけ)
+        const n = d.list.length, gap = Math.max(0.045, Math.min(0.11, 1.4 / Math.max(1, n)));
+        d.list.forEach((h, i) => pops.push({ h, t: -i * gap, i, n, done: false }));
+        banner('まとめて収穫!', n + '個 ・ タネ+' + d.seeds + (d.value ? ' ・ 約' + d.value + 'C' : ''), '#9aff7a', 1.6 + n * gap, { gold: false });
+        break;
+      }
+
       case 'rocketLand': FX.rocket = { mode: 'down', t: 0, amount: d.amount || 0 }; break;
     }
   });
@@ -236,6 +244,20 @@
   let clockNow = 0;
   FX.update = function (dt, gdt) {
     clockNow += dt;
+    // まとめて収穫: 順番が来たら「ポン!」(葉っぱ・光・音。だんだん高い音に)
+    for (const p of pops) {
+      const before = p.t; p.t += dt;
+      if (before < 0 && p.t >= 0) {
+        const h = p.h, x = px(h.x + 0.5), y = py(h.y + 0.5);
+        burst(x, y - 6, 9, ['#5ad040', '#8af060', '#3a9a30', '#c8ff80'], { a0: Math.PI * 1.05, a1: Math.PI * 1.95, s0: 25, s1: 60, extra: { g: 70, kind: 'leaf', life: 0.9, keep: true } });
+        if (!spriteFx('fx.harvest_pop', x, y, { keep: true })) part({ kind: 'ring', x, y: y - 6, col: '#fff3a0', life: 0.35, size: 10, add: true, keep: true });
+        if (h.ripe) burst(x, y - 8, 6, ['#ffe070', '#fff'], { s0: 10, s1: 30, extra: { add: true, g: -20, keep: true } });
+        G.floatText('+' + h.back, h.x + 0.5, h.y - 0.4, h.ripe ? '#ffe070' : '#c8ff80');
+        G.sfx(h.ripe ? 'harvest_ripe' : 'harvest', { volume: 0.55, pitch: Math.min(1.8, 0.9 + p.i * 0.06), pan: Math.max(-1, Math.min(1, (h.x / C.COLS) * 2 - 1)) * 0.6 });
+        if (p.i === p.n - 1) { FX.coinsTo(h.x + 0.5, h.y + 0.5, Math.min(8, 2 + p.n)); FX.shake(0.8, 0.12); }
+      }
+    }
+    pops = pops.filter((p) => p.t < 0.5);
     budget = G.phase !== 'night' || G.speed <= 1 ? 400 : G.speed <= 4 ? 120 : G.speed <= 8 ? 70 : 45;
     if (FX.slowT > 0) FX.slowT -= dt;
     if (FX.warnT > 0) FX.warnT -= dt;
@@ -390,6 +412,21 @@
     ctx.globalAlpha = 1;
   };
   // 弾(ジョウロの水滴・トラクターの砲弾)
+  // まとめて収穫の作物: 順番が来るまでは畑にそのまま、来たらぴょんと飛び上がって小さくなって消える
+  FX.drawPops = function (ctx) {
+    for (const p of pops) {
+      const h = p.h, x = px(h.x + 0.5), y = py(h.y + 0.5);
+      if (!h.ref || !SF.getAnim(h.ref)) continue;
+      const lk = SF.breed && h.tr ? SF.breed.look(h.tr) : null;
+      let sc = lk ? lk.s : 1, dy = 0, a = 1;
+      if (p.t >= 0) { const k = Math.min(1, p.t / 0.5); dy = -Math.round(Math.sin(k * Math.PI * 0.6) * 12 + k * 4); sc *= k < 0.25 ? 1 + k * 1.2 : 1.3 - (k - 0.25) * 1.2; a = 1 - Math.max(0, (k - 0.5) * 2); }
+      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+      ctx.translate(x, y + dy); ctx.scale(sc, sc); ctx.translate(-x, -y);
+      if (lk && lk.filter) ctx.filter = lk.filter;
+      SF.drawSprite(ctx, h.ref, p.t < 0 ? clockNow : 0, x, y);
+      ctx.restore();
+    }
+  };
   FX.drawProjs = function (ctx) {
     for (const p of G.projs) {
       const x = Math.round(px(p.x)), y = Math.round(py(p.y) - 6 - p.z * T);

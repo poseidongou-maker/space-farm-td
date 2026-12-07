@@ -26,6 +26,10 @@ add('clone', 'クローンロボ', (16, 16), robot_sprite(True), {'o': '#e8be4e'
 add('guide', 'メモリ(解説ロボ)', (16, 16), guide_sprite())
 for k, lab in (('turnip', 'ルナカブ'), ('corn', 'スターコーン'), ('tomato', 'ネビュラトマト'), ('melon', 'クリスタルメロン')):
     add(k, lab, (16, 16), crop_sprite(k))
+# 品種合成(src/game-fusion.js)のかけあわせと、その黄金の品種(ぞろ目)
+for k, lab in (('kabucorn', 'カブコーン'), ('tomakabu', 'トマカブ'), ('kabumelon', 'メロカブ'), ('tomacorn', 'トマコーン'), ('melocorn', 'メロコーン'), ('tomamelon', 'トマメロン')):
+    add(k, lab + '(合成)', (16, 16), crop_sprite(k))
+    add(k + '_g', '黄金の' + lab + '(合成のぞろ目)', (16, 16), gold_sprite(k))
 def _with_stuck(k):
     # トリモチでジタバタ(enemy.stuck)。カラスは地面にいる時の絵で
     fr = enemy_sprite(k)

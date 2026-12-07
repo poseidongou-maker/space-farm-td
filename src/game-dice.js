@@ -136,7 +136,9 @@
   // =====================================================================
   // 画面(ブラウザだけ)
   // =====================================================================
-  const ui = { isOpen: () => false, open: () => {}, close: () => {} };
+  // openWith(r, mode, hooks): 同じサイコロの画面をほかの用途に使う(品種合成 src/game-fusion.js)。r に a・b(出目)があればよい。
+  //   hooks = { title, sub(r), table(r), intro(r), reveal(r) → { stamp, col, cls, effect, say, mood, sfx, art }, zoro(r) → { text, card, say, jack, pin }, finish(r) }
+  const ui = { isOpen: () => false, open: () => {}, close: () => {}, openWith: () => {}, mode: () => null };
   X.ui = ui;
   if (HEADLESS) return;
 
@@ -185,7 +187,7 @@
       '  <div class="dz-table"><div class="dz-felt"></div>' +
       '    <div class="dz-die" data-i="0"><i class="dz-shadow"></i><canvas width="24" height="26"></canvas></div>' +
       '    <div class="dz-die" data-i="1"><i class="dz-shadow"></i><canvas width="24" height="26"></canvas></div>' +
-      '    <div class="dz-sum"></div><div class="dz-stamp"></div><div class="dz-zoro">ぞろ目!!</div>' +
+      '    <div class="dz-sum"></div><div class="dz-stamp"></div><div class="dz-zoro">ぞろ目!!</div><div class="dz-art"></div>' +
       '  </div>' +
       '  <div class="dz-effect"></div>' +
       '  <div class="dz-bonus"></div>' +
@@ -195,7 +197,7 @@
     ($('stage') || document.body).appendChild(root);
     const q = (s) => root.querySelector(s);
     els = { sub: q('.dz-sub'), table: q('.dz-table'), dice: [...root.querySelectorAll('.dz-die')], sum: q('.dz-sum'), stamp: q('.dz-stamp'), zoro: q('.dz-zoro'),
-      effect: q('.dz-effect'), bonus: q('.dz-bonus'), text: q('.dz-text'), face: q('.dz-face'), prompt: q('.dz-prompt'), confetti: q('.dz-confetti') };
+      effect: q('.dz-effect'), bonus: q('.dz-bonus'), art: q('.dz-art'), text: q('.dz-text'), face: q('.dz-face'), prompt: q('.dz-prompt'), confetti: q('.dz-confetti') };
     els.cv = els.dice.map((d) => d.querySelector('canvas'));
     root.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); act(); });
     root.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
@@ -208,27 +210,40 @@
     els.text.textContent = text;
     els.face.innerHTML = SF.menu ? SF.menu.sprite(mood === 'happy' ? 'guide.happy' : mood === 'alarm' ? 'guide.alarm' : 'guide.talk', 'big') : '';
   }
-  const tutOn = () => !!(SF.tut && SF.tut.active);
+  const tutOn = () => !!(SF.tut && SF.tut.active) && !(st && st.hooks);
 
   ui.isOpen = () => !!st;
-  ui.open = function (r, mode) {
+  ui.mode = () => (st ? st.mode : null);
+  ui.openWith = function (r, mode, hooks) { ui.open(r, mode, hooks); };
+  ui.open = function (r, mode, hooks) {
     if (!root) build();
-    st = { r, mode, phase: 'wait', t: 0, waitT: mode === 'night' ? D.showAfter : 2.1, drum: 0, flick: 0, dice: [0, 1].map((i) => ({ x: 0.5, z: 0, vx: 0, vz: 0, rot: 0, vr: 0, face: 1 + i, settled: false, bounces: 0, delay: 0, side: 0 })) };
+    st = { r, mode, hooks: hooks || null, phase: 'wait', t: 0, waitT: hooks ? 0.15 : mode === 'night' ? D.showAfter : 2.1, drum: 0, flick: 0, dice: [0, 1].map((i) => ({ x: 0.5, z: 0, vx: 0, vz: 0, rot: 0, vr: 0, face: 1 + i, settled: false, bounces: 0, delay: 0, side: 0 })) };
     root.className = 'dice hidden';
+    root.classList.toggle('fuse', !!hooks);
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); }
   };
   ui.close = function (finish) {
     if (!st) return;
-    const r = st.r; st = null;
-    root.className = 'dice out';
+    const r = st.r, hk = st.hooks; st = null;
+    root.className = 'dice out' + (hk ? ' fuse' : '');
     setTimeout(() => { if (!st && root) root.className = 'dice hidden'; }, 300);
-    if (finish) X.finish(r);
+    if (finish) { if (hk) hk.finish(r); else X.finish(r); }
   };
 
   function show() {
-    const r = st.r;
+    const r = st.r, hk = st.hooks;
     st.phase = 'spin'; st.t = 0;
-    root.className = 'dice in spin' + (r.boss ? ' boss' : '');
+    root.className = 'dice in spin' + (r.boss ? ' boss' : '') + (hk ? ' fuse' : '');
+    root.querySelector('.dz-badge').textContent = hk ? hk.title : '運命のサイコロ';
+    els.art.innerHTML = '';
+    if (hk) {
+      els.sub.textContent = hk.sub(r); els.sum.textContent = ''; els.stamp.textContent = ''; els.effect.innerHTML = hk.table(r);
+      els.bonus.innerHTML = ''; els.confetti.innerHTML = ''; els.dice.forEach((e) => e.classList.remove('land'));
+      els.prompt.textContent = 'クリック / スペースで 投げる!';
+      say(hk.intro(r), 'talk'); sfx('ui_open');
+      st.dice.forEach((d, i) => { d.x = 0.38 + i * 0.24; d.z = 0.12; d.rot = i * 40; d.vr = 900 + i * 200; });
+      return;
+    }
     els.sub.textContent = r.day + '日目の' + (st.mode === 'night' ? '夜' : '朝') + (r.boss ? ' ・ ボスの夜' : '');
     els.sum.textContent = ''; els.stamp.textContent = ''; els.effect.innerHTML = '<span class="dz-tbl">' + D.table.map((t) => `<em style="--c:${t.col}">${t.min}〜${t.max} ${t.label.replace('!', '')} ×${t.mult}</em>`).join('') + '</span>';
     els.bonus.innerHTML = ''; els.confetti.innerHTML = '';
@@ -253,6 +268,18 @@
   }
   function reveal() {
     const r = st.r;
+    if (st.hooks) {
+      const o = st.hooks.reveal(r);
+      st.phase = 'reveal'; st.t = 0;
+      root.classList.add('reveal', 'tier-' + (o.cls || 'normal'));
+      els.sum.innerHTML = `<small>${r.a} + ${r.b} =</small>${r.sum}`;
+      els.stamp.textContent = o.stamp; els.stamp.style.setProperty('--c', o.col);
+      els.effect.innerHTML = o.effect;
+      els.art.innerHTML = o.art || '';
+      sfx(o.sfx || 'upgrade');
+      if (!r.doubles) { say(o.say, o.mood); done(); } else say('……あっ!?', 'alarm');
+      return;
+    }
     X.resolve(r);
     st.phase = 'reveal'; st.t = 0;
     const t = r.tier;
@@ -267,6 +294,16 @@
   function zoro() {
     const r = st.r;
     st.phase = 'zoro'; st.t = 0;
+    if (st.hooks) {
+      const o = st.hooks.zoro(r);
+      root.classList.add('zorome'); if (o.jack) root.classList.add('jackpot'); if (o.pin) root.classList.add('pinzoro');
+      els.zoro.textContent = o.text; els.bonus.innerHTML = o.card;
+      say(o.say, o.pin ? 'talk' : 'happy');
+      if (o.pin) { sfx('ui_deny'); setTimeout(() => sfx('reward_pick', { pitch: 0.8, volume: 0.6 }), 350); }
+      else { sfx(o.jack ? 'season_clear' : 'reward_pick'); confetti(o.jack ? 70 : 40); if (o.jack) sfx('coin'); }
+      done();
+      return;
+    }
     const jack = r.bonus === D.jackpot, pin = r.bonus === D.pinzoro;
     root.classList.add('zorome'); if (jack) root.classList.add('jackpot'); if (pin) root.classList.add('pinzoro');
     els.zoro.textContent = jack ? '大当たり!!' : pin ? 'ピンゾロ…' : 'ぞろ目!!';
@@ -279,7 +316,7 @@
   function done() {
     st.closeT = tutOn() ? 3.2 : D.autoClose + (st.r.doubles ? 2 : 0);
     st.canClose = 0.5;
-    els.prompt.textContent = (st.mode === 'night' ? 'クリックで 夜へ ▶' : 'クリックで とじる ▶');
+    els.prompt.textContent = (st.mode === 'night' && !st.hooks ? 'クリックで 夜へ ▶' : 'クリックで とじる ▶');
   }
   function confetti(n) {
     const cols = ['#ffd27a', '#ff7a9a', '#80f0ff', '#8affa0', '#c890ff', '#ffffff'];
@@ -307,7 +344,7 @@
     raf = requestAnimationFrame(loop);
   }
   function tick(dt) {
-    if (G.paused && st.phase !== 'throw') return; // 説明画面を開いている間は待つ
+    if (G.paused && st.phase !== 'throw' && !st.hooks) return; // 説明画面を開いている間は待つ(合成は品種改良パネルの上なので止めない)
     st.t += dt;
     if (st.phase === 'wait') { if ((st.waitT -= dt) <= 0) show(); return; }
     const r = st.r;

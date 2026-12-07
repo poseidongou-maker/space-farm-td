@@ -41,14 +41,14 @@
       day: 1, ap: 0, apMax: 0,
       money: s.money, power: s.power, water: s.water, fert: s.fert, fuel: s.fuel,
       houseHp: s.houseHp, houseMax: s.houseHp,
-      seeds: Object.assign({}, s.seeds),
+      seeds: Object.assign(Object.fromEntries(Object.keys(C.crops).map((k) => [k, 0])), s.seeds), // かけあわせ(品種合成)の分も 0 で
       unlocked: s.unlockedTraps.slice(),
       relics: { price: 0, ap: 0, range: 0 },
       storage: [],           // 倉庫の野菜 {crop, mult}
       kills: 0, totalSales: 0, bosses: 0,
       tilled: 0, planted: 0, // チュートリアル判定用
       robots: [], enemies: [], fx: [], floats: [], projs: [], spawnQueue: [],
-      spawnT: 0, nightT: 0, speed: 1, acc: 0, rewardT: 0, guardOn: true, bossAlive: false, bossKilledTonight: false,
+      spawnT: 0, nightT: 0, speed: 1, acc: 0, rewardT: 0, bossAlive: false, bossKilledTonight: false,
       log: [], modalOpen: null, told: {}, bossSE: null,
       dice: null, diceWait: false, bonusAp: 0, rewardMult: 1, diceLog: [], // 運命のサイコロ(game-dice.js)
     });
@@ -102,7 +102,10 @@
     G.robots.push(r); return r;
   };
   // ---- ロボの作業範囲(持ち場から R.robotRadius マス以内。たて・よこ・ななめの四角) ----
-  G.robotName = (r) => (r.variant === 'robot' ? 'タガヤ1号' : 'クローン' + r.no + '号');
+  // ロボの番号: 本体が 1、クローンは作った順に 2, 3…(胸と持ち場の旗にも書く。game-ui.js)
+  G.robotNo = (r) => ((r && r.no) | 0) + 1;
+  G.robotName = (r) => 'ロボ' + G.robotNo(r);
+  G.robotFull = (r) => G.robotName(r) + (r && r.variant === 'robot' ? '(タガヤ1号)' : '(クローン)');
   // 持ち場にできるマス(道・池・母屋の敷地・建物の上はだめ。畑や作物の上はよい)。r: 動かすロボ(ほかのロボの持ち場とは重ねない)
   G.homeErr = function (x, y, r) {
     const t = G.tile(x, y);
@@ -148,6 +151,9 @@
   const BR = () => SF.breed;
   G.price = (item) => Math.round(C.crops[item.crop].price * item.mult * (1 + G.relics.price) * (item.tr && BR() ? BR().priceMult(item.tr) : 1));
   G.cropName = (c) => (BR() ? BR().cropName(c) : C.crops[c.crop].name);
+  // 今見せる作物(元の4種類 + 合成で見つけた・タネを持っているかけあわせ)。タネまきのメニュー・HUD・品種改良の一覧
+  G.cropKnown = (k) => !!C.crops[k] && (!C.crops[k].hybrid || G.seeds[k] > 0 || !!(G.found && G.found[k]) || G.crops().some((c) => c.crop === k));
+  G.cropKeys = () => Object.keys(C.crops).filter(G.cropKnown);
   G.cropDays = (c) => c.need || C.crops[c.crop].days; // 育つ日数(品種改良の「小さい」で短くなる。植えた時に決まる)
   // 母屋・ロケット・複製機(固定の施設)のマス
   G.fixedAt = function (x, y) {
@@ -410,6 +416,7 @@
       case 'plant': return { ap, seed: arg };
       case 'harvest': return { ap: 0, free: true };
       case 'build': return { ap, money: C.buildings[arg] ? C.buildings[arg].cost : 0 };
+      case 'pasture': return { ap };
       case 'upgrade': return { ap, money: t && t.b ? G.upgradeCost(t.b) : 0 };
       case 'demolish': return { ap, refund: t && t.b ? G.refund(t.b) : 0 };
       case 'repair': return { ap: 0, free: true, money: C.buildings.fence.repairCost };
@@ -470,6 +477,7 @@
         if (r.home && r.home.x === x && r.home.y === y) return 'もう' + G.robotName(r) + 'の持ち場だメモ。';
         return G.homeErr(x, y, r);
       }
+      case 'pasture': return G.checkRelease ? G.checkRelease(x, y, arg) : '?'; // 家畜を放す(src/game-critters.js。連続で置ける道具)
       case 'repair': {
         if (!t.b || t.b.type !== 'fence') return '修理できるのは柵だけだメモ。';
         if (t.b.hp >= t.b.maxHp) return 'まだ傷んでいないメモ。';
@@ -481,6 +489,7 @@
   };
 
   G.act = function (tool, x, y, arg) {
+    if (tool === 'pasture') return G.releaseAnimal(x, y, arg); // 家畜を放す(src/game-critters.js)
     const err = G.check(tool, x, y, arg);
     if (err) { G.toast(err, 'err'); return false; }
     const t = G.tile(x, y), apc = G.toolAp(tool, x, y);
@@ -499,15 +508,9 @@
         break;
       }
       case 'harvest': {
-        const c = t.c, ripe = c.fsm.state === 'ripe', cd = C.crops[c.crop];
-        c.fsm.send('harvest');
-        G.storage.push({ crop: c.crop, mult: c.soilAtPlant >= cd.soil ? 1 : BR() ? BR().poorMult(c.tr) : C.poorSoilMult, tr: c.tr });
-        const xp = BR() ? BR().onHarvest(c.crop, ripe, x, y) : 0; // 品種改良の熟練度
-        const back = (C.harvestSeeds || 0) + (ripe ? cd.ripeSeeds : 0); // 収穫でタネが戻る(完熟ならさらに +ripeSeeds)
-        G.seeds[c.crop] += back;
-        t.c = null; t.soil = Math.max(C.harvestSoilMin, t.soil - 1);
-        job.sfx = ripe ? 'harvest_ripe' : 'harvest'; job.crop = c.crop; job.ripe = ripe;
-        if (!(G.toastT > 2.9 && String(G.toastMsg).includes('品種改良ポイント'))) G.toast(G.cropName(c) + 'を収穫!' + (back ? ' タネ+' + back + (ripe ? '(完熟)' : '') : '') + (xp ? ' 熟練度+' + xp : '') + (c.soilAtPlant < cd.soil ? '(土が合わず品質' + Math.round((BR() ? BR().poorMult(c.tr) : C.poorSoilMult) * 100) + '%)' : ''));
+        const h = harvestAt(t, x, y);
+        job.sfx = h.ripe ? 'harvest_ripe' : 'harvest'; job.crop = h.crop; job.ripe = h.ripe;
+        if (!(G.toastT > 2.9 && String(G.toastMsg).includes('品種改良ポイント'))) G.toast(h.name + 'を収穫!' + (h.back ? ' タネ+' + h.back + (h.ripe ? '(完熟)' : '') : '') + (h.xp ? ' 熟練度+' + h.xp : '') + (h.poor ? '(土が合わず品質' + Math.round(h.poor * 100) + '%)' : ''));
         break;
       }
       case 'build': {
@@ -570,6 +573,49 @@
     if (apc > 1) { G.heavy = { seq: ((G.heavy && G.heavy.seq) || 0) + 1, ap: apc, left: G.ap, x, y }; G.emit('heavy', { robot: r, x, y, ap: apc }); }
     G.tutorial();
     return true;
+  };
+
+  // 1マス収穫する(倉庫へ・タネが戻る・熟練度・土がやせる)。収穫(G.act)とまとめて収穫で使う
+  function harvestAt(t, x, y) {
+    const c = t.c, ripe = c.fsm.state === 'ripe', cd = C.crops[c.crop], ref = c.fsm.anim;
+    c.fsm.send('harvest');
+    const poor = c.soilAtPlant >= cd.soil ? 0 : BR() ? BR().poorMult(c.tr) : C.poorSoilMult;
+    G.storage.push({ crop: c.crop, mult: poor || 1, tr: c.tr });
+    const xp = BR() ? BR().onHarvest(c.crop, ripe, x, y) : 0; // 品種改良の熟練度
+    const back = (C.harvestSeeds || 0) + (ripe ? cd.ripeSeeds : 0); // 収穫でタネが戻る(完熟ならさらに +ripeSeeds)
+    G.seeds[c.crop] += back;
+    t.c = null; t.soil = Math.max(C.harvestSoilMin, t.soil - 1);
+    return { crop: c.crop, name: G.cropName(c), ripe, back, xp, poor, x, y, ref, tr: c.tr, price: G.price({ crop: c.crop, mult: poor || 1, tr: c.tr }) };
+  }
+  // ---- まとめて収穫(AP 0・昼だけ)。all = false: 完熟だけ / true: 育った(grown)野菜も全部 ----
+  G.bulkTargets = (all) => G.crops().filter((c) => c.fsm.state === 'ripe' || (all && c.fsm.state === 'grown'));
+  G.checkBulk = function (all) {
+    if (G.phase !== 'day') return '収穫は昼だけだメモ。';
+    if (G.bulkTargets(all).length) return null;
+    const grown = G.bulkTargets(true).length;
+    return all ? '収穫できる野菜がないメモ。' : grown ? '完熟の野菜がないメモ(育った野菜は' + grown + 'つ。【育った野菜も全部】ならとれるメモ)。' : '完熟の野菜がないメモ。完熟は育ってから1日待つとなるメモ。';
+  };
+  G.bulkHarvest = function (all) {
+    const err = G.checkBulk(all); if (err) { G.toast(err, 'err'); return null; }
+    // 母屋に近い順に(演出もこの順にポンポン)
+    const list = G.bulkTargets(all).sort((a, b) => G.houseDist(a.x, a.y) - G.houseDist(b.x, b.y) || a.y - b.y || a.x - b.x);
+    const out = [], cnt = {};
+    let seeds = 0, xp = 0, ripeN = 0, value = 0;
+    for (const c of list) {
+      const h = harvestAt(G.tile(c.x, c.y), c.x, c.y);
+      out.push(h); seeds += h.back; xp += h.xp; value += h.price; if (h.ripe) ripeN++;
+      cnt[h.name] = (cnt[h.name] || 0) + 1;
+    }
+    G.bulkCount = (G.bulkCount || 0) + 1;
+    const names = Object.entries(cnt).map(([n, k]) => n + '×' + k).join('・');
+    const msg = 'まとめて収穫!' + names + '(' + out.length + '個' + (ripeN ? '・完熟' + ripeN : '') + ')タネ+' + seeds + (xp ? ' 熟練度+' + xp : '') + ' 倉庫の見込み +' + value + 'C';
+    if (!(G.toastT > 2.9 && String(G.toastMsg).includes('品種改良ポイント'))) G.toast(msg); else G.guide.queue.push(msg);
+    const r = G.robots.find((q) => q.active);
+    if (r && out.length) { r.jobs.push({ tool: 'bulk', x: out[0].x, y: out[0].y, tx: out[0].x + 0.5, ty: out[0].y + 0.5 }); }
+    G.emit('bulkHarvest', { list: out, all: !!all, seeds, xp, value });
+    G.explain('bulk', '【まとめて収穫】は完熟の野菜を一気にとるメモ!AP はいらないメモ。育ったばかりの野菜もとりたい時は【育った野菜も全部】メモ。');
+    G.tutorial();
+    return out;
   };
 
   // 道具を使わない行動
@@ -714,11 +760,11 @@
       for (let i = 0; i < C.buildings.generator.maxFuelPerNight && G.power < G.nightDemand() && G.fuel > 0; i++) { G.fuel--; G.power += C.buildings.generator.fuelToPower; burned++; }
       if (gen.fsm && burned) gen.fsm.send('start');
     }
-    // ロボ: 見張り
+    // ロボ: 見張り(動けるロボはいつも見張る)
     for (const r of G.robots) {
       r.jobs = []; r.mv = null;
       if (r.fsm.state === 'walk' || r.fsm.state === 'work') r.fsm.force('idle');
-      if (G.guardOn && r.active) { r.fsm.send('guard'); r.cd = 0; const i = G.robots.indexOf(r); r.postX = C.house.x - 0.5 - (i % 3) * 0.9; r.postY = C.house.y + 1.5 + Math.floor(i / 3) * 0.9; }
+      if (r.active) { r.fsm.send('guard'); r.cd = 0; const i = G.robots.indexOf(r); r.postX = C.house.x - 0.5 - (i % 3) * 0.9; r.postY = C.house.y + 1.5 + Math.floor(i / 3) * 0.9; }
     }
     G.sfx('night_start');
     G.burnedTonight = burned;

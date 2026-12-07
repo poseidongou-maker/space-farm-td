@@ -398,20 +398,23 @@
       if (!r.home) continue;
       const moving = homeBot === r && homeAt, [fill, edge] = BOT_COL[G.robots.indexOf(r) % BOT_COL.length], a = r.active ? 1 : 0.4;
       region(sq(r.home.x, r.home.y), `rgba(${fill},${(moving ? 0.04 : 0.11) * a})`, `rgba(${edge},${(moving ? 0.35 : 0.9) * a})`, true);
-      homeMark(r.home.x, r.home.y, edge, moving ? 0.4 : a);
+      homeMark(r.home.x, r.home.y, edge, moving ? 0.4 : a, G.robotNo(r));
     }
     if (homeBot && homeAt) {
       const [fill, edge] = BOT_COL[G.robots.indexOf(homeBot) % BOT_COL.length];
       region(sq(homeAt.x, homeAt.y), `rgba(${fill},0.17)`, `rgba(${edge},${0.6 + 0.4 * Math.sin(clock * 6)})`, true);
-      homeMark(homeAt.x, homeAt.y, edge, 1);
+      homeMark(homeAt.x, homeAt.y, edge, 1, G.robotNo(homeBot));
     }
   }
   // 持ち場のしるし(足元の線と小さな旗)
-  function homeMark(x, y, rgb, a) {
+  function homeMark(x, y, rgb, a, no) {
     const X = x * T + T / 2, Y = C.TOP + y * T + T - 3;
     ctx.globalAlpha = a;
-    ctx.fillStyle = '#1a1028'; ctx.fillRect(X - 5, Y - 1, 10, 3); ctx.fillRect(X + 3, Y - 10, 1, 9);
-    ctx.fillStyle = `rgb(${rgb})`; ctx.fillRect(X - 4, Y, 8, 1); ctx.fillRect(X + 4, Y - 10, 4, 3);
+    ctx.fillStyle = '#1a1028'; ctx.fillRect(X - 5, Y - 1, 10, 3); ctx.fillRect(X + 3, Y - 12, 1, 11);
+    const w = no ? String(no).length * 4 + 1 : 4;
+    ctx.fillRect(X + 4, Y - 13, w + 1, 9); // 旗のふち
+    ctx.fillStyle = `rgb(${rgb})`; ctx.fillRect(X - 4, Y, 8, 1); ctx.fillRect(X + 4, Y - 12, w, 7);
+    if (no) digits(no, X + 5, Y - 11, '#1a1028'); // 旗にロボの番号
     ctx.globalAlpha = 1;
   }
   // マスのカーソル(四隅のかぎ)
@@ -426,7 +429,7 @@
   // ---------- 持っている道具(カーソルの右上にアイコン、建設は建物の影と名前の札)----------
   // 道具を持つと、黄色いカーソルの右上に道具のアイコンがふわふわ付いてくる(スマホは最後にタップしたマス)。
   // 建設は置こうとしている建物の影をマスに出す(置ける = 緑、置けない = 赤)。名前の札は高解像度の文字(toolLabel)
-  const TOOL_ICON = { till: 'till', fert: 'fertilizer', plant: 'plant', harvest: 'harvest', build: 'build', home: 'clone' };
+  const TOOL_ICON = { till: 'till', fert: 'fertilizer', plant: 'plant', harvest: 'harvest', build: 'build', home: 'clone', pasture: 'chicken' };
   const GHOST_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', fence: 'fence.m10s0', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', arrow: 'arrow_w.idle', uturn: 'uturn.idle', mochi: 'mochi.idle' };
   const ghostC = document.createElement('canvas'); ghostC.width = 48; ghostC.height = 64;
   const gctx = ghostC.getContext('2d');
@@ -460,14 +463,14 @@
     ctx.fillStyle = '#1a1028'; ctx.fillRect(p.x - 1, p.y - 8, 10, 10); ctx.fillRect(p.x - 2, p.y - 7, 12, 8);
     ctx.fillStyle = bad ? '#7a2a3a' : '#ffd27a'; ctx.fillRect(p.x, p.y - 7, 8, 8); ctx.fillRect(p.x - 1, p.y - 6, 10, 6);
     ctx.fillStyle = bad ? '#3a1a26' : '#3a2660'; ctx.fillRect(p.x, p.y - 6, 8, 6); ctx.fillRect(p.x + 1, p.y - 7, 6, 8);
-    if (!spr('icons.' + TOOL_ICON[tool], p.x + 4, p.y + 1)) { ctx.fillStyle = '#ffd27a'; ctx.fillRect(p.x + 2, p.y - 5, 4, 4); }
+    if (!spr('icons.' + (tool === 'pasture' && toolArg ? toolArg : TOOL_ICON[tool]), p.x + 4, p.y + 1)) { ctx.fillStyle = '#ffd27a'; ctx.fillRect(p.x + 2, p.y - 5, 4, 4); }
   }
   // 名前の札(建設 = 建物の名前と値段、タネまき = 作物の名前と残り)。高解像度のキャンバスに
   function toolLabel() {
-    const p = toolIconPos(); if (!p || (tool !== 'build' && tool !== 'plant') || !toolArg) return;
-    const isB = tool === 'build', d = isB ? C.buildings[toolArg] : C.crops[toolArg]; if (!d) return;
-    const name = isB ? d.name : cropNm(toolArg), sub = isB ? d.cost + 'C' : '×' + (G.seeds[toolArg] | 0);
-    const ref = isB ? GHOST_REF[toolArg] || toolArg + '.idle' : toolArg + '.grown';
+    const p = toolIconPos(); if (!p || (tool !== 'build' && tool !== 'plant' && tool !== 'pasture') || !toolArg) return;
+    const isB = tool === 'build', isA = tool === 'pasture', d = isB ? C.buildings[toolArg] : isA ? C.livestock.kinds[toolArg] : C.crops[toolArg]; if (!d) return;
+    const name = isB ? d.name : isA ? d.name : cropNm(toolArg), sub = isB ? d.cost + 'C' : '×' + ((isA ? G.barn && G.barn[toolArg] : G.seeds[toolArg]) | 0);
+    const ref = isB ? GHOST_REF[toolArg] || toolArg + '.idle' : isA ? toolArg + '.idle' : toolArg + '.grown';
     const fs = Math.max(11, Math.round(4.6 * S));
     uctx.font = `bold ${fs}px "BIZ UDPGothic", "Meiryo", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif`;
     const tw = uctx.measureText(name).width, sw = uctx.measureText(' ' + sub).width;
@@ -541,6 +544,7 @@
     for (const e of G.enemies) items.push([py(e.y + e.kby) + 0.25, () => drawEnemy(e)]);
     items.sort((a, b) => a[0] - b[0]);
     for (const [, fn] of items) fn();
+    if (FX.drawPops) FX.drawPops(ctx); // まとめて収穫のポン!
     const bots = G.robots.slice().sort((a, b) => a.y - b.y);
     for (const r of bots) drawRobot(r);
     drawGuide();
@@ -572,10 +576,35 @@
     if (SF.help && SF.help.drawBoard) SF.help.drawBoard(ctx, clock, hover, tool);
   }
   // ロボ。AP 2 の作業(範囲の外)の間は、汗をかいて よろよろ・ぜえぜえ(game-fx.js が汗と「ふぅ…」を出す)
+  // ロボの番号(本体 1、クローン 2, 3…): 胸の小さな画面に 3x5 のドットの数字。持ち場の旗にも同じ数字
+  const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001011001111', '101101111001001', '111100111001111', '111100111101111', '111001010010010', '111101111101111', '111101111001111'];
+  function digits(n, x, y, col) {
+    const s = String(n);
+    ctx.fillStyle = col;
+    for (let i = 0; i < s.length; i++) { const g = DIGITS[+s[i]]; for (let j = 0; j < 15; j++) if (g[j] === '1') ctx.fillRect(x + i * 4 + (j % 3), y + Math.floor(j / 3), 1, 1); }
+    return s.length * 4 - 1;
+  }
+  // 絵のフレームの首(kGGk)の位置 = 胸の上。フレームごとに覚えておく
+  const neckCache = new Map();
+  function neckOf(ref, f) {
+    const key = ref + '#' + f; if (neckCache.has(key)) return neckCache.get(key);
+    const a = SF.getAnim(ref), fr = a && a.anim.frames[f]; let out = null;
+    if (fr) for (let y = 5; y < 14 && !out; y++) { const i = fr[y].indexOf('kGGk'); if (i >= 0) out = { x: i + 1, y, ox: a.sprite.origin[0], oy: a.sprite.origin[1] }; }
+    neckCache.set(key, out); return out;
+  }
+  function chestNo(r, x, y) {
+    const ref = r.fsm.anim, n = ref && neckOf(ref, SF.frameAt(ref, r.fsm.t)); if (!n) return;
+    const no = G.robotNo(r), w = String(no).length * 4 - 1;
+    const cc = r.flip ? x - (n.x - n.ox) - 0.5 : x + (n.x - n.ox) + 0.5; // 数字のまん中 = 首の左のドット(左右反転でも数字は反転しない)
+    const left = Math.round(cc - w / 2), top = y - n.oy + n.y; // 首から胸(5行)
+    ctx.fillStyle = '#1e1828'; ctx.fillRect(left - 1, top, w + 2, 5);
+    digits(no, left, top, r.active ? '#80f0ff' : '#5a7a90');
+  }
   function drawRobot(r) {
     let x = px(r.x), y = py(r.y);
     if (r.sweatT > 0) { const k = Math.min(1, r.sweatT); x += Math.round(Math.sin(clock * 17) * 1.2 * k); y += Math.round(Math.abs(Math.sin(clock * 9)) * 1.2 * k); }
     drawFsm(r.fsm, x, y, r.flip);
+    chestNo(r, x, y);
     if (r.sweatT > 0) { // 顔が赤い・汗のしずく
       const k = Math.floor(clock * 6) % 2, sx = r.flip ? x - 6 : x + 5;
       ctx.fillStyle = '#ff7070a0'; ctx.fillRect(x - 3, y - 7, 2, 1); ctx.fillRect(x + 2, y - 7, 2, 1);
@@ -804,7 +833,7 @@
     `<div class="chip hp" data-k="hp" title="母屋のHP">${I('hp')}<span class="bar"><i></i></span><b class="v">0</b></div>` +
     `<div class="snd" id="snd"><button id="sndBtn" title="ミュート (M)"></button><input id="vol" type="range" min="0" max="100" value="80" title="音量"></div>` +
     `</div><div class="hrow r2">` +
-    Object.keys(C.crops).map((k) => `<div class="chip seed" data-k="seed_${k}" title="${C.crops[k].name}のタネ">${MN.sprite(k, 'mini')}<b class="v">0</b></div>`).join('') +
+    Object.keys(C.crops).map((k) => `<div class="chip seed${C.crops[k].hybrid ? ' hyb hidden' : ''}${C.crops[k].gold ? ' gold' : ''}" data-k="seed_${k}" title="${C.crops[k].name}のタネ">${MN.sprite(k, 'mini')}<b class="v">0</b></div>`).join('') +
     `<div class="chip" data-k="storage" title="倉庫の野菜">${I('storage')}<span class="lbl">倉庫</span><b class="v">0</b></div>` +
     `<div class="chip" data-k="rocket">${I('rocket')}<span class="lbl v2"></span></div>` +
     `<div class="chip" data-k="kills">${I('kill')}<span class="lbl">撃破</span><b class="v">0</b></div>` +
@@ -867,7 +896,7 @@
     chips.fuel.classList.toggle('warn', G.fuel < C.rocket.fuel);
     setChip('hp', G.houseHp); chips.hp.querySelector('.bar i').style.width = Math.round((100 * G.houseHp) / G.houseMax) + '%';
     chips.hp.classList.toggle('warn', G.houseHp < 8);
-    for (const k of Object.keys(C.crops)) { setChip('seed_' + k, G.seeds[k]); chips['seed_' + k].classList.toggle('zero', G.seeds[k] < 1); }
+    for (const k of Object.keys(C.crops)) { setChip('seed_' + k, G.seeds[k]); chips['seed_' + k].classList.toggle('zero', G.seeds[k] < 1); if (C.crops[k].hybrid) chips['seed_' + k].classList.toggle('hidden', !(G.seeds[k] > 0)); } // かけあわせはタネがある時だけ
     setChip('storage', G.storage.length);
     const rk = G.rocket.fsm.state === 'idle' ? '発射台' : G.rocket.fsm.state === 'away' ? `${G.rocket.market.name} あと${G.rocket.daysLeft}日` : '…';
     chips.rocket.querySelector('.v2').textContent = rk;
@@ -953,13 +982,15 @@
   // ---------- ツールバー ----------
   const TOOLS = [['till', '耕す', 'Q', 'till'], ['fert', '肥料', 'W', 'fertilizer'], ['plant', 'タネまき', 'E', 'plant'], ['harvest', '収穫', 'R', 'harvest'], ['build', '建設', 'B', 'build']];
   // スマホの縦の列(.mob)では短い名前を出す(button の data-short → CSS の ::after)
-  const SHORT = { till: '耕す', fert: '肥料', plant: 'タネ', harvest: '収穫', build: '建設', rocket: '出荷', refine: '精製', clone: 'クローン', buyfert: '肥料購入', guard: '見張り', night: '夜にする' };
-  const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['guard', '', 'attack'], ['night', '夜にする', 'night']];
+  const SHORT = { till: '耕す', fert: '肥料', plant: 'タネ', harvest: '収穫', build: '建設', rocket: '出荷', refine: '精製', clone: 'クローン', buyfert: '肥料購入', bulk: 'まとめ収穫', night: '夜にする' };
+  // まとめて収穫(bulk): 完熟の野菜をいっぺんに(AP 0)。G キー(Shift+G で育った野菜も全部)
+  const CMDS = [['rocket', 'ロケット出荷', 'rocket'], ['refine', '精製', 'refine'], ['clone', 'クローン', 'clone'], ['buyfert', '肥料購入 ' + C.fertPrice + 'C', 'fertilizer'], ['bulk', 'まとめて収穫', 'harvest'], ['night', '夜にする', 'night']];
   let lastBar = '';
   const cropNm = (k) => (!C.crops[k] ? '' : SF.breed ? SF.breed.name(k) : C.crops[k].name); // 品種改良の名前(「やや大きいルナカブ」)
   function toolbar() {
     // 夜はお金(撃破の賞金で何度も変わる)をキーに入れない: 作り直すとクリック中のボタンが入れ替わり、速度ボタンのクリックが消える
-    const key = [G.phase, tool, toolArg, G.speed, G.guardOn, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds), touchMode, JSON.stringify(G.breed || '')].join('|');
+    const ripeN = G.phase === 'day' ? G.bulkTargets(false).length : 0, grownN = G.phase === 'day' ? G.bulkTargets(true).length : 0;
+    const key = [G.phase, tool, toolArg, G.speed, ripeN, grownN, G.phase === 'day' ? G.money : '', G.unlocked.join(), JSON.stringify(G.seeds), touchMode, JSON.stringify(G.breed || ''), JSON.stringify(G.barn || '')].join('|');
     if (key === lastBar) return; lastBar = key;
     MN.hideBuildPop();
     const day = G.phase === 'day';
@@ -972,10 +1003,10 @@
     let ch = $('chainTip');
     if (!ch) { ch = Object.assign(document.createElement('div'), { id: 'chainTip' }); $('stage').append(ch); }
     const chain = day && CHAIN[tool];
-    if (chain) { const nm = tool === 'plant' ? cropNm(toolArg) : tool === 'build' ? (C.buildings[toolArg] || {}).name : CHAIN[tool][1]; ch.innerHTML = `${I(CHAIN[tool][0])}<b>${nm || ''}</b> ${CHAIN[tool][2]}・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除') + '<span class="miss"></span>'; }
+    if (chain) { const nm = tool === 'plant' ? cropNm(toolArg) : tool === 'build' ? (C.buildings[toolArg] || {}).name : tool === 'pasture' ? animNm(toolArg) : CHAIN[tool][1]; ch.innerHTML = `${I(CHAIN[tool][0])}<b>${nm || ''}</b> ${CHAIN[tool][2]}・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除') + '<span class="miss"></span>'; }
     ch.className = chain ? 'chain show' : 'chain';
     for (const [id, name, ic] of CMDS) {
-      if (id === 'guard') { const g = btn(tb, `${I(ic)}<span class="tl">見張り ${G.guardOn ? 'ON' : 'OFF'}</span>`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn); g.title = '夜にロボが母屋の近くで敵をパンチする'; g.dataset.cmd = 'guard'; g.dataset.short = '見張り' + (G.guardOn ? 'ON' : 'OFF'); continue; }
+      if (id === 'bulk') { const g = btn(tb, `${I(ic)}<span class="tl">${name}</span>${ripeN ? `<b class="bulkn">${ripeN}</b>` : ''}<kbd>G</kbd>`, () => cmd(ripeN ? 'bulk' : 'bulkAll'), !day || !grownN, false); g.title = ripeN ? '完熟の野菜' + ripeN + 'つをいっぺんに収穫(AP 0)。Shift+G で育った野菜も全部' : grownN ? '完熟はまだ。押すと育った野菜' + grownN + 'つを全部収穫' : '収穫できる野菜がない'; g.dataset.cmd = 'bulk'; g.dataset.short = SHORT.bulk; if (ripeN) g.classList.add('ready'); continue; }
       const b = btn(tb, `${I(ic)}<span class="tl">${name}</span>${id === 'night' ? '<kbd>N</kbd>' : ''}`, () => cmd(id), !day);
       b.dataset.cmd = id; b.dataset.short = SHORT[id];
       if (id === 'night') { b.classList.add('night'); hov(b, () => (nightHover = true), () => (nightHover = false)); }
@@ -987,8 +1018,10 @@
       sub.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: touchMode ? 'ワナをタップで情報と優先ターゲット。' : 'キー 1〜4 で速度。ワナをクリックで情報と優先ターゲット。' }));
     } else if (tool === 'plant') {
       const BR = SF.breed;
-      for (const k of Object.keys(C.crops)) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${cropNm(k)}<b class="n">×${G.seeds[k]}</b><small>${BR ? BR.days(k) : c.days}日・${BR ? BR.basePrice(k) : c.price}C・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
+      for (const k of G.cropKeys()) { const c = C.crops[k]; btn(sub, `${MN.sprite(k, 'mini')}${cropNm(k)}<b class="n">×${G.seeds[k]}</b><small>${BR ? BR.days(k) : c.days}日・${BR ? BR.basePrice(k) : c.price}C${BR && BR.bonusText(k) ? '(' + BR.bonusText(k) + ')' : ''}・${C.soilNames[c.soil]}</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, G.seeds[k] < 1, toolArg === k).dataset.crop = k; }
       if (BR) { const n = BR.total(), b = btn(sub, `${I('seed')}品種改良${n ? `<b class="n">●${n}</b>` : ''}<small>K</small>`, () => BR.open(toolArg), false, false); b.dataset.cmd = 'breed'; b.classList.add('brdbtn'); }
+    } else if (tool === 'pasture') { // 家畜を放す(続けて芝生をクリック)
+      for (const k of Object.keys(C.livestock.kinds)) btn(sub, `${MN.sprite(k + '.idle', 'mini')}${animNm(k)}<b class="n">×${(G.barn && G.barn[k]) | 0}</b><small>芝生に放す</small>`, () => { toolArg = k; lastBar = ''; sfx('ui_select'); }, !(G.barn && G.barn[k] > 0), toolArg === k).dataset.animal = k;
     } else if (tool === 'build') {
       for (const k of C.buildMenu) {
         const d = C.buildings[k], locked = d.kind === 'trap' && !G.unlocked.includes(k);
@@ -1016,18 +1049,20 @@
   function setTool(t, arg) {
     if (t !== tool) sfx(t ? 'ui_select' : 'ui_close', { volume: 0.5 });
     // 'home' = ロボの持ち場を動かす(arg = ロボの番号。game-menu.js の【持ち場を動かす】から)
-    tool = t; toolArg = t === 'plant' ? (Object.keys(C.crops).find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : t === 'home' ? (arg | 0) : null;
+    tool = t; toolArg = t === 'plant' ? (G.cropKeys().find((k) => G.seeds[k] > 0) || null) : t === 'build' ? (toolArg && C.buildings[toolArg] ? toolArg : 'solar') : t === 'home' ? (arg | 0) : t === 'pasture' ? (arg || Object.keys(C.livestock.kinds).find((k) => G.barn && G.barn[k] > 0) || null) : null;
     lastBar = '';
   }
   // 連続で置く: タネまき・建設は置いたあとも同じ道具と種類のまま(続けてクリックで次のマスへ)。
   // タネ・AP・お金が足りなくなったら道具をしまう。Esc / 右クリックでも解除。
   // 続けて使える道具: [アイコン, 名前, 札の文]
-  const CHAIN = { till: ['till', '耕す', '連続で耕せます'], fert: ['fertilizer', '肥料', '連続でまけます'], plant: ['plant', '', '連続で置けます'], build: ['build', '', '連続で置けます'] };
+  const CHAIN = { till: ['till', '耕す', '連続で耕せます'], fert: ['fertilizer', '肥料', '連続でまけます'], plant: ['plant', '', '連続で置けます'], build: ['build', '', '連続で置けます'], pasture: ['chicken', '', '芝生に連続で放せます'] };
+  const animNm = (k) => (C.livestock.kinds[k] ? C.livestock.kinds[k].name : '');
   // 道具そのものが使えない(どのマスでも同じ)時は、今までどおりトーストで知らせる。それ以外(そのマスだけだめ)は ✕ を出して飛ばす
   function toolStuck() {
     if (G.ap < 1) return true;
     if (tool === 'fert' && G.fert < 1) return true;
     if (tool === 'plant' && !(G.seeds[toolArg] > 0)) return true;
+    if (tool === 'pasture' && !(G.barn && G.barn[toolArg] > 0)) return true;
     const d = tool === 'build' && C.buildings[toolArg];
     return !!(d && (G.money < d.cost || (d.kind === 'trap' && !G.unlocked.includes(toolArg))));
   }
@@ -1044,6 +1079,7 @@
     if (G.ap < 1) why = 'APがなくなったメモ。';
     else if (tool === 'fert' && G.fert < 1) why = '肥料がなくなったメモ。';
     else if (tool === 'plant' && !(G.seeds[toolArg] > 0)) why = cropNm(toolArg) + 'のタネがなくなったメモ。';
+    else if (tool === 'pasture' && !(G.barn && G.barn[toolArg] > 0)) why = '小屋の' + animNm(toolArg) + 'がいなくなったメモ。';
     else if (tool === 'build' && C.buildings[toolArg] && G.money < C.buildings[toolArg].cost) why = 'お金が足りなくなったメモ。';
     if (!why) return;
     const warn = G.toastKind === 'warn' && G.toastT > 2.9 ? G.toastMsg : ''; // 今の作業で出た注意(電線が届かない など)は残す
@@ -1055,13 +1091,14 @@
     const was = tool === t && toolArg === arg;
     tool = t; toolArg = arg; lastBar = '';
     keepPlacing();
-    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? cropNm(arg) + 'をまいたメモ。' : '') : t === 'build' ? (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '') : t === 'till' ? '耕したメモ。' : '肥料をまいたメモ。') + (t === 'till' || t === 'fert' ? '道具を持ったままだから、続けてクリックで' + (t === 'till' ? '耕せる' : 'まける') + 'メモ(Esc / 右クリックで解除)' : '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)'));
+    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? cropNm(arg) + 'をまいたメモ。' : '') : t === 'build' ? (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '') : t === 'pasture' ? animNm(arg) + 'を放したメモ。' : t === 'till' ? '耕したメモ。' : '肥料をまいたメモ。') + (t === 'till' || t === 'fert' ? '道具を持ったままだから、続けてクリックで' + (t === 'till' ? '耕せる' : 'まける') + 'メモ(Esc / 右クリックで解除)' : '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)'));
   }
   function cmd(id) {
     if (id === 'night') { setTool(null); MN.close(true); nightHover = false; G.startNight(); }
     if (id === 'refine') G.refine();
     if (id === 'clone') G.makeClone();
     if (id === 'buyfert') G.buyFert();
+    if (id === 'bulk' || id === 'bulkAll') G.bulkHarvest(id === 'bulkAll');
     if (id === 'rocket') { const e = G.checkRocket(); if (e) G.toast(e, 'err'); else rocketModal(); }
     lastBar = '';
   }
@@ -1301,6 +1338,7 @@
     const k = e.key.toUpperCase();
     const t = TOOLS.find((x) => x[2] === k); if (t && G.phase === 'day') setTool(tool === t[0] ? null : t[0]);
     if (k === 'N' && G.phase === 'day') cmd('night');
+    if (k === 'G' && G.phase === 'day') cmd(e.shiftKey ? 'bulkAll' : 'bulk');
     if (G.phase === 'night' && /^[1-4]$/.test(e.key)) { G.setSpeed(C.nightSpeeds[+e.key - 1]); lastBar = ''; }
   });
   const db = document.createElement('button'); db.id = 'dbgBtn'; db.textContent = 'デバッグ'; db.onclick = toggleDebug; document.body.append(db);
@@ -1394,6 +1432,7 @@
     get touch() { return touchMode; }, get mobile() { return mob; }, setTouch, touchText,
     refresh: () => { lastBar = ''; },
     setTool, hold, cmd, openRocket: rocketModal,
+    tap: (x, y) => tapTile({ x, y }, 0, 0, 1), // マスを1回クリックしたのと同じ(テスト用)
     setPreview: (p) => { preview = p; },
     pulse: (k) => pulse(k, 0),
     anchor(k) { const c = chips[k], st = $('stage').getBoundingClientRect(); if (!c || !c.getBoundingClientRect) return { x: 60, y: 10 }; const r = (c.querySelector('.ic') || c).getBoundingClientRect(); return { x: r.left - st.left + r.width / 2, y: r.top - st.top + r.height / 2 }; },

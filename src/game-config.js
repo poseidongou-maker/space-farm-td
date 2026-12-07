@@ -60,6 +60,34 @@ SF.CFG = {
     corn:   { name: 'スターコーン',     days: 2, price: 50,  soil: 1, ripeSeeds: 2 },
     tomato: { name: 'ネビュラトマト',   days: 3, price: 90,  soil: 2, ripeSeeds: 2 },
     melon:  { name: 'クリスタルメロン', days: 5, price: 230, soil: 3, ripeSeeds: 1 },
+    // ---- 品種合成(src/game-fusion.js)で生まれる「かけあわせ」。parents = 親の2つ。合成に成功するとタネがもらえる(最初はタネ0・見えない)。
+    //   ぞろ目の時は「黄金の〜」(売値 ×fusion.goldMult。下の for で作る)。品種改良もできる
+    kabucorn:  { name: 'カブコーン',   days: 1, price: 30,  soil: 1, ripeSeeds: 2, hybrid: true, parents: ['turnip', 'corn'] },
+    tomakabu:  { name: 'トマカブ',     days: 2, price: 62,  soil: 1, ripeSeeds: 2, hybrid: true, parents: ['turnip', 'tomato'] },
+    tomacorn:  { name: 'トマコーン',   days: 2, price: 78,  soil: 2, ripeSeeds: 2, hybrid: true, parents: ['corn', 'tomato'] },
+    kabumelon: { name: 'メロカブ',     days: 3, price: 120, soil: 2, ripeSeeds: 1, hybrid: true, parents: ['turnip', 'melon'] },
+    melocorn:  { name: 'メロコーン',   days: 3, price: 140, soil: 2, ripeSeeds: 1, hybrid: true, parents: ['corn', 'melon'] },
+    tomamelon: { name: 'トマメロン',   days: 4, price: 200, soil: 3, ripeSeeds: 1, hybrid: true, parents: ['tomato', 'melon'] },
+  },
+
+  // ---- 品種合成(src/game-fusion.js)。ちがうタネ2種類を合わせて、サイコロ2つの合計が target 以上なら成功(AP 0・昼だけ)。
+  //   出目はシードと合成の回数から前もって決まる(クリックのタイミングでは変わらない。&fuse=6,6 か &dice=6,6 で固定)
+  //   ぞろ目(2-2〜5-5)は必ず成功 + 特典(タネ +bonusSeeds か「黄金の」品種)、6-6 は両方。1-1 はずっこけ失敗だけどタネは全部戻る
+  fusion: {
+    yield: 2,                 // 成功でもらえるタネ
+    bonusSeeds: 2,            // ぞろ目の特典: タネがさらに +2
+    goldMult: 1.5,            // 黄金の品種の売値倍率
+    failBack: 0.5,            // 失敗した時に戻るタネ(使った数 ×この割合、切り捨て)
+    dudsPerFert: 3,           // 失敗でもらえる「しなびたタネ」がこの数たまると肥料1に
+    // id = 生まれる作物。use = 親のタネを何個ずつ使うか、money = 費用、target = 成功に必要な合計
+    recipes: [
+      { id: 'kabucorn',  use: [2, 2], money: 15, target: 5 },
+      { id: 'tomakabu',  use: [2, 1], money: 25, target: 6 },
+      { id: 'tomacorn',  use: [2, 1], money: 30, target: 7 },
+      { id: 'kabumelon', use: [2, 1], money: 40, target: 8 },
+      { id: 'melocorn',  use: [2, 1], money: 45, target: 8 },
+      { id: 'tomamelon', use: [1, 1], money: 60, target: 9 },
+    ],
   },
 
   // ---- 品種改良(src/game-breed.js)。作物の品種ごとに、収穫した数で「熟練度」がたまり、しきい値ごとにポイント1。
@@ -67,6 +95,7 @@ SF.CFG = {
   breed: {
     xpHarvest: 1,             // 1回の収穫でたまる熟練度
     xpRipe: 1,                //   完熟ならさらに +1
+    priceBonus: 0.05,         // 品種改良のごほうび: ポイントを1つ使うごとに、その品種の売値 +5%(どの軸・どちら側でも。軸の効果に足し算)
     thresholds: [3, 7, 12, 20, 30, 45, 65, 90, 120, 160], // 熟練度がこの値に届くたびにポイント +1(累計)
     maxLevel: 3,              // 1つの軸は -3〜+3(やや / ふつう / とても)
     degree: ['', 'やや', '', 'とても'], // 段階ごとの言葉(1=やや大きい、2=大きい、3=とても大きい)
@@ -84,7 +113,7 @@ SF.CFG = {
     //   crow: カラスのきらい度(ワナ何個ぶん守られているように見えるか。crowIgnore 以上ならカラスは来ない)
     //   soil: 土が合わない時の売値 poorSoilMult に +(1 まで)
     effects: {
-      size:   { a: { grow: 0.2, price: -0.08 },  b: { price: 0.10, smell: 0.5 } },   // 小さい ⇔ 大きい
+      size:   { a: { grow: 0.2, price: -0.05 },  b: { price: 0.10, smell: 0.5 } },   // 小さい ⇔ 大きい
       weight: { a: { load: -0.15, eat: -0.12 },  b: { eat: 0.35, load: 0.2 } },     // 軽い ⇔ 重い
       taste:  { a: { smell: -1, price: -0.05 },  b: { price: 0.07, smell: 1 } },    // 辛い ⇔ 甘い
       astr:   { a: { crow: 1.5, price: -0.05 },  b: { soil: 0.1, crow: -0.5 } },    // 渋い ⇔ 淡い
@@ -265,7 +294,7 @@ SF.CFG = {
     pinzoro: { id: 'pinzoro', name: 'ピンゾロのなぐさめ', desc: 'ルナカブのタネ +3・肥料 +1', seeds: [['turnip', 3]], fert: 1, all: true },
   },
 
-  // ---- 見張りロボ(夜) ----
+  // ---- 見張りロボ(夜)。動けるロボは夜になるといつも母屋の前で見張る(切り替えはない) ----
   guard: { dmg: 4, interval: 0.8, reach: 0.9, speed: 2.5, chase: 7 },
   robotSpeed: 8,              // 昼の移動速度(マス/秒、演出用)
 
@@ -281,3 +310,8 @@ SF.CFG = {
   ],
   researchPerBoss: 5,         // 研究ポイント = 生き延びた日数 + ボス撃破×5
 };
+// 黄金の品種(品種合成のぞろ目): かけあわせごとに「黄金の〜」を作る(売値 ×fusion.goldMult、ほかは同じ。絵は data/sprites.js の <id>_g)
+for (const k of Object.keys(SF.CFG.crops)) {
+  const c = SF.CFG.crops[k]; if (!c.hybrid) continue;
+  SF.CFG.crops[k + '_g'] = Object.assign({}, c, { name: '黄金の' + c.name, price: Math.round(c.price * SF.CFG.fusion.goldMult), gold: true, base: k });
+}

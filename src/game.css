@@ -598,13 +598,13 @@ html.mob, html.mob body { background: #0e0818; }
   font-size: 12.5px; line-height: 1.1; white-space: nowrap; border-radius: 9px; }
 .mob #tools button .tl { display: none; }
 .mob #tools button[data-short]::after { content: attr(data-short); font-size: 12.5px; font-weight: bold; letter-spacing: -.02em; }
-.mob #tools button[data-cmd="buyfert"]::after, .mob #tools button[data-cmd="guard"]::after { font-size: 11.5px; }
+.mob #tools button[data-cmd="buyfert"]::after, .mob #tools button[data-cmd="bulk"]::after { font-size: 11.5px; letter-spacing: -.08em; }
 .mob #toolbar #tools .ic { width: 22px; height: 22px; font-size: 14px; line-height: 22px; }
 .mob #tools button[data-cmd] { grid-column: 3; }
 .mob #tools button[data-tool="till"] { grid-row: 1; } .mob #tools button[data-tool="fert"] { grid-row: 2; } .mob #tools button[data-tool="plant"] { grid-row: 3; }
 .mob #tools button[data-tool="harvest"] { grid-row: 4; } .mob #tools button[data-tool="build"] { grid-row: 5; } .mob #tools button[data-cmd="cancel"] { grid-row: 6; grid-column: 1; }
 .mob #tools button[data-cmd="rocket"] { grid-row: 1; } .mob #tools button[data-cmd="refine"] { grid-row: 2; } .mob #tools button[data-cmd="clone"] { grid-row: 3; }
-.mob #tools button[data-cmd="buyfert"] { grid-row: 4; } .mob #tools button[data-cmd="guard"] { grid-row: 5; } .mob #tools button[data-cmd="night"] { grid-row: 6; }
+.mob #tools button[data-cmd="buyfert"] { grid-row: 4; } .mob #tools button[data-cmd="bulk"] { grid-row: 5; } .mob #tools button[data-cmd="night"] { grid-row: 6; }
 .mob #tools button[data-cmd="cancel"] .xic { font-size: 20px; }
 /* 選択肢の帯(タネ・建物・夜の速度): 盤面の下、メモリの吹き出しの上に重ねる。横にスクロール */
 .mob #sub { position: fixed; z-index: 14; left: calc(var(--stL) + 4px); bottom: calc(var(--stB) + var(--talkH) + 6px); max-width: calc(var(--stW) - 8px); margin: 0; min-height: 0; padding: 4px;
@@ -736,3 +736,7 @@ html.mob.talkmin #talkMin { width: 26px; height: 22px; }
 .mob .dz-prompt { font-size: max(15px, 4cqmin); }
 .mob .dz-zoro { font-size: max(34px, 13cqmin); }
 .mob .pcard { bottom: calc(var(--talkH) + 64px); max-height: calc(100% - var(--talkH) - 116px); }
+/* まとめて収穫のボタン: 完熟の数の札、完熟があればやさしく光る */
+#tools button[data-cmd="bulk"] .bulkn { position: absolute; top: -7px; left: -5px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: #ff4a6a; color: #fff; font: bold 11px/15px sans-serif; text-align: center; }
+#tools button[data-cmd="bulk"].ready { background: linear-gradient(#5a9a3a, #2e6224); border-color: #c8ff90; box-shadow: 0 0 8px #a0ff7060; }
+#hud .chip.seed.gold { box-shadow: inset 0 0 0 1px #ffd040; }

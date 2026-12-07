@@ -23,7 +23,7 @@ SF.data.states = {
     }
   },
   "crop": {
-    "label": "作物", "variants": ["turnip", "corn", "tomato", "melon"], "initial": "seed",
+    "label": "作物", "variants": ["turnip", "corn", "tomato", "melon", "kabucorn", "tomakabu", "kabumelon", "tomacorn", "melocorn", "tomamelon", "kabucorn_g", "tomakabu_g", "kabumelon_g", "tomacorn_g", "melocorn_g", "tomamelon_g"], "initial": "seed",
     "states": {
       "seed":   { "anim": "*.seed",   "note": "種をまいた", "on": { "grow": "sprout", "eat": "eaten" } },
       "sprout": { "anim": "*.sprout", "note": "芽", "on": { "grow": "grown", "eat": "eaten" } },

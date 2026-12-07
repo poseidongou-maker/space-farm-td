@@ -139,21 +139,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(/タネまき/.test(await ev(() => document.querySelector('#ctx .rlabel').textContent)), 'リング: 札に名前');
   await page.screenshot({ path: path.join(out, '10_ring_main.png') });
   await page.keyboard.press('ArrowRight'); await sleep(450);
-  ok((await cur()).front === (c0.front + 1) % c0.ids.length, 'リング: → で1つ回る');
+  ok((await cur()).front === (c0.front + 1) % c0.ids.length, 'リング: → で隣を選ぶ');
   await page.keyboard.press('ArrowLeft'); await sleep(450);
   await page.mouse.wheel(0, 100); await sleep(450);
-  ok((await cur()).front === (c0.front + 1) % c0.ids.length, 'リング: ホイールで1つ回る');
+  ok((await cur()).front === (c0.front + 1) % c0.ids.length, 'リング: ホイールで隣を選ぶ');
   await page.mouse.wheel(0, -100); await sleep(450);
   ok((await cur()).front === c0.front, 'リング: ホイールを戻すと戻る');
-  // マウスを乗せると前に回る → クリックで実行(肥料)
+  // マウスを乗せると選ばれる → クリックで実行(肥料)
   const fz = await liveItem('fert');
   await page.mouse.move(fz.r.cx - 3, fz.r.cy, { steps: 3 }); await page.mouse.move(fz.r.cx, fz.r.cy, { steps: 2 }); await sleep(500);
-  ok((await cur()).frontId === 'fert', 'リング: アイコンにマウスを乗せると前に回る');
+  ok((await cur()).frontId === 'fert', 'リング: アイコンにマウスを乗せると選ばれる');
   ok(/肥料/.test(await ev(() => document.querySelector('#ctx .rlabel').textContent)), 'リング: 札が肥料に変わる');
   // 情報: 横のカード
   const inf = await liveItem('rinfo'); await page.mouse.click(inf.r.cx, inf.r.cy); await sleep(450);
-  const inf2 = await liveItem('rinfo'); await page.mouse.click(inf2.r.cx, inf2.r.cy); await sleep(350);
-  ok(await ev(() => !document.querySelector('#ctx .rcard').classList.contains('hidden') && /水やり/.test(document.querySelector('#ctx .rcard').textContent)), 'リング: 【情報】(クリックで前へ → もう1回クリック)でマスの情報カード');
+  ok(await ev(() => !document.querySelector('#ctx .rcard').classList.contains('hidden') && /水やり/.test(document.querySelector('#ctx .rcard').textContent)), 'リング: 【情報】を1回クリックでマスの情報カード');
   await page.screenshot({ path: path.join(out, '11_ring_info.png') });
   // タネまき ▶ サブのリング → 2つ目の作物をクリックでまく
   await page.keyboard.press('e'); await sleep(500);

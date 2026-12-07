@@ -131,7 +131,7 @@
       if (Math.abs(e.clientX - lastPtr.x) < 2 && Math.abs(e.clientY - lastPtr.y) < 2) return; // リングが回って下に来ただけ(マウスは動いていない)
       lastPtr = { x: e.clientX, y: e.clientY };
       if (frontOf(lv) === i) { clearTimeout(dwell); dwell = null; return; }
-      clearTimeout(dwell); dwell = setTimeout(() => { dwell = null; if (st && lv === live()) spinTo(lv, i); }, 90);
+      spinTo(lv, i); // リングは回さない: なぞったアイコンが選ばれるだけ
     });
     // タッチの長押し(game-ui.js): そのアイコンを前に回して、名前と性能を見るだけ(実行しない)
     it._lpEnter = () => { if (st && lv === live()) spinTo(lv, i); };
@@ -141,8 +141,8 @@
       if (!st || lv !== live()) return;
       if (performance.now() - st.openT < 350) return; // 開いたタップのあとの click(リングがずれて指の下にアイコンが来た時)は無視
       const touch = lastPtrType === 'touch' || (ui().touch && lastPtrType !== 'mouse');
-      if (touch || frontOf(lv) === i) { if (frontOf(lv) !== i) spinTo(lv, i, true); runItem(i); }
-      else spinTo(lv, i);
+      if (frontOf(lv) !== i) spinTo(lv, i, true);
+      runItem(i); // 回らないので、押したアイコンがそのまま決定
     });
   }
 
@@ -184,7 +184,7 @@
     let first = items.findIndex((s) => !s.err && !s.back && (e.sub !== 'build' || s.type === ui().toolArg));
     if (first < 0) first = items.findIndex((s) => !s.err && !s.back);
     if (first < 0) first = 0;
-    lv.target = first; lv.rot = first - 0.6; // 少し回りながら出てくる
+    lv.target = lv.rot = first;
     lv.geo = geometry(items.length);
     cur.mode = 'out'; cur.k = 0;
     st.levels.push(lv); buildLevel(lv);
@@ -213,14 +213,14 @@
     const n = lv.items.length; if (!n) return;
     const curI = frontOf(lv);
     if (curI === i) return;
-    let d = i - curI; if (d > n / 2) d -= n; if (d < -n / 2) d += n; // 近い方へ回る
-    lv.target = Math.round(lv.target) + d;
-    if (!quiet) focusChanged();
-    else focusChanged();
+    lv.target = lv.rot = i; // 回さない: 選ばれたアイコンがその場で大きくなるだけ
+    if (!quiet) { const now = performance.now(); if (now - tickT > 30) { tickT = now; sfx('ui_hover', { volume: 0.5, pitch: 1.35 }); } }
+    focusChanged();
   }
   RG.rotate = function (d) {
     const lv = live(); if (!lv || !lv.items.length) return;
-    lv.target = Math.round(lv.target) + d;
+    const n = lv.items.length; lv.target = lv.rot = mod(Math.round(lv.target) + d, n); // ← → は選ぶアイコンを隣へ(リングは回らない)
+    sfx('ui_hover', { volume: 0.5, pitch: 1.35 });
     focusChanged();
   };
 
@@ -276,7 +276,7 @@
     if (dis) sub = `<span class="why">${esc(e.err)}</span>`;
     else if (e.hint) sub = `<span class="hintw">${esc(e.err || '')}</span>`;
     else if (e.note) sub = `<span class="nt">${esc(e.note)}</span>`;
-    const foot = st.touch ? 'タップで決定・長押しで見るだけ' : 'ホイール / ← → で回す・Enter / クリックで決定・Esc / 右クリックで' + (lv.parent ? 'もどる' : '閉じる');
+    const foot = st.touch ? 'タップで決定・長押しで見るだけ' : 'ホイール / ← → で選ぶ・Enter / クリックで決定・Esc / 右クリックで' + (lv.parent ? 'もどる' : '閉じる');
     lab.className = 'rlabel' + (dis ? ' dis' : '') + (lv.mode === 'open' || lv.mode === 'in' || lv.mode === 'back' ? ' pop' : '');
     lab.innerHTML = `${head}<div class="rname"><b>${name}</b><span class="costs">${M.costHtml(e.cost)}</span>${e.sub ? '<span class="arr">▶ ひらく</span>' : ''}</div>${sub ? `<div class="rnote">${sub}</div>` : ''}<div class="rfoot">${foot}</div>`;
     renderCard(lv, e);
@@ -364,10 +364,7 @@
         if (lv.mode === 'out' || lv.mode === 'drop') { if (lv.el) lv.el.style.display = 'none'; if (lv.mode === 'drop') { if (lv.el) lv.el.remove(); st.levels.splice(st.levels.indexOf(lv), 1); } }
         else { lv.mode = 'live'; if (root) root.querySelector('.rlabel').classList.remove('pop'); }
       } }
-      const before = Math.round(lv.rot);
-      lv.rot += (lv.target - lv.rot) * (1 - Math.exp(-dt * 15));
-      if (Math.abs(lv.target - lv.rot) < 0.002) lv.rot = lv.target;
-      if (Math.round(lv.rot) !== before && lv === live() && lv.mode !== 'in' && lv.mode !== 'open') { const now = performance.now(); if (now - tickT > 30) { tickT = now; sfx('ui_hover', { volume: 0.55, pitch: 1.35 }); } }
+      lv.rot = lv.target;
     }
   }
   function draw() {
@@ -375,7 +372,7 @@
       if (!lv.el || lv.el.style.display === 'none') continue;
       const g = lv.geo, n = lv.items.length, k = lv.k;
       let rf = 1, a = 1, spin = 0;
-      if (lv.mode === 'open') { rf = Math.max(0, easeOutBack(k)); a = Math.min(1, k * 1.6); spin = (1 - easeOut(k)) * 0.9; }
+      if (lv.mode === 'open') { rf = Math.max(0, easeOutBack(k)); a = Math.min(1, k * 1.6); }
       else if (lv.mode === 'in') { rf = 0.3 + 0.7 * easeOutBack(k); a = Math.min(1, k * 1.4); }
       else if (lv.mode === 'back') { rf = 1.5 - 0.5 * easeOut(k); a = k; }
       else if (lv.mode === 'out') { rf = 1 + 0.55 * easeIn(k); a = 1 - k; }
@@ -390,10 +387,12 @@
       });
       lv.el.querySelectorAll('.ritem').forEach((it) => {
         const i = +it.getAttribute('data-i');
-        let rel = i - lv.rot; rel = mod(rel + n / 2, n) - n / 2; // 前(上)からのずれ(アイテム数)
+        let rel = mod(i + n / 2, n) - n / 2; // 位置は固定(1つ目が上、時計回り)。リングは回らない
         const pt = ellAt(g.tab, rel / n + spin / (Math.PI * 2)), x = pt[0] * rf, y = pt[1] * rf;
-        const f = Math.max(0, 1 - Math.abs(rel)), depth = (1 - Math.cos((rel / n) * Math.PI * 2)) / 2; // depth: 0 = 前、1 = いちばん奥(下)
-        const s = st.touch ? (1 + 0.4 * f * f) * (1 - 0.03 * depth) : (0.9 + 0.5 * f * f) * (1 - 0.14 * depth); // タッチは奥のアイコンも指で押せる大きさのまま
+        const on = i === frontOf(lv), depth = 0;
+        it._f = (it._f || 0) + ((on ? 1 : 0) - (it._f || 0)) * 0.35; // 選ばれたアイコンがふわっと大きくなる
+        const f = it._f;
+        const s = st.touch ? 1 + 0.25 * f : 0.95 + 0.35 * f;
         it.style.transform = `translate(${(x - g.P / 2).toFixed(1)}px, ${(y - g.P / 2).toFixed(1)}px) scale(${s.toFixed(3)})`;
         it.style.zIndex = String(100 + Math.round(f * 50) - Math.round(depth * 20));
         it.style.setProperty('--dep', depth.toFixed(2));

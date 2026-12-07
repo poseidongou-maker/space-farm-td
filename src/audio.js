@@ -923,6 +923,17 @@
       sfx(g, t, out, { ch: 'n', nn: 11, nn1: 13, fr: 56, v: 13, dec: 4, hold: 10 }, p);
       return 1.02;
     },
+    // 女王イナゴの足音: 低い「ズシン」(三角波の短い急降下 + ごく小さい低いノイズ)。ゲームは 1.2 秒に1回まで・小さい音量で鳴らす
+    boss_step: function (g, t, p, out) {
+      sfx(g, t, out, { ch: 't', f: 105, f1: 42, fr: 8, v: 15 }, p);
+      sfx(g, t, out, { ch: 'n', nn: 14, nn1: 15, fr: 6, env: [3, 3, 2, 1, 1, 0] }, p);
+      return 0.14;
+    },
+    // 女王イナゴの羽音: かすかな「カサカサ」(短い長周期ノイズを2回)。足音の何回かに1回だけ
+    boss_rustle: function (g, t, p, out) {
+      for (var i = 0; i < 2; i++) sfx(g, t + i * 0.07, out, { ch: 'n', nn: 6, nn1: 8, fr: 4, env: [2, 3, 2, 1] }, p);
+      return 0.15;
+    },
     boss_die: function (g, t, p, out) {
       sfx(g, t, out, { f: 420, f1: 55, fr: 96, v: 13, dec: 7, hold: 6, vib: [12, 60], d: [2, 2, 1, 1, 0, 0] }, p);
       for (var i = 0; i < 3; i++) {

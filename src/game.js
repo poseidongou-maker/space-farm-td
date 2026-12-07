@@ -49,7 +49,7 @@
       tilled: 0, planted: 0, // チュートリアル判定用
       robots: [], enemies: [], fx: [], floats: [], projs: [], spawnQueue: [],
       spawnT: 0, nightT: 0, speed: 1, acc: 0, rewardT: 0, guardOn: true, bossAlive: false, bossKilledTonight: false,
-      log: [], modalOpen: null, told: {}, roarT: 0,
+      log: [], modalOpen: null, told: {}, bossSE: null,
       dice: null, diceWait: false, bonusAp: 0, rewardMult: 1, diceLog: [], // 運命のサイコロ(game-dice.js)
     });
     // 盤面
@@ -934,7 +934,6 @@
       return;
     }
     if (G.floorStep && G.floorStep(e, dt)) return; // 床のワナ: トリモチでジタバタ・押し戻し・Uターン(src/game-critters.js)
-    if (e.kind === 'queen' && (G.roarT -= dt) <= 0) { G.roarT = 6 + (G.nightT * 7.3) % 4; G.sfx('boss_roar'); }
     // 柵をかじっている
     if (e.mode === 'chew') {
       const f = e.fence;
@@ -1092,6 +1091,20 @@
     }
   }
 
+  // 女王イナゴの気配の音(演出なので実時間で数える。ゲームの時間で数えると早送りの夜に鳴りっぱなしになる)
+  //   歩いている間: 小さな「ズシン」(boss_step)を 1.2 秒に1回まで(8倍以上は 2.4 秒に1回)。4歩に1回かすかな羽音(boss_rustle、8倍以上は鳴らさない)。
+  //   早送りほど小さく(×4 0.75 / ×8 0.5 / ×16 0.35)。母屋に近づいた時だけ、うなり声(boss_roar)を1回。食べている・かじっている・トリモチの間は鳴らさない
+  function bossSound(rawDt) {
+    if (G.phase !== 'night' || G.diceWait) return;
+    const q = G.enemies.find((e) => e.kind === 'queen' && live(e)); if (!q) return;
+    const B = G.bossSE || (G.bossSE = { t: 0.8, n: 0 }), [hx, hy] = houseC(), pan = panX(q.x).pan;
+    const duck = G.speed >= 16 ? 0.35 : G.speed >= 8 ? 0.5 : G.speed >= 4 ? 0.75 : 1, near = dist(q.x, q.y, hx, hy) < 5;
+    if (near && !q.roared) { q.roared = true; B.t = 1.6; G.sfx('boss_roar', { volume: 0.55 * Math.max(0.6, duck), pan }); return; }
+    if ((B.t -= rawDt) > 0 || q.fsm.state !== 'walk' || q.stuckT > 0 || q.push) return;
+    B.t = G.speed >= 8 ? 2.4 : 1.2; B.n++;
+    G.sfx('boss_step', { volume: (near ? 0.5 : 0.38) * duck, pan });
+    if (B.n % 4 === 2 && G.speed < 8) G.sfx('boss_rustle', { volume: 0.4 * duck, pan });
+  }
   // ---- 毎フレーム ----
   // ゲームの時間は固定ステップ(C.simStep)で進める。夜の速度を上げると1フレームのステップ数が増えるだけなので、
   // 1倍でも16倍でも同じ順番で同じ計算をする(=同じ結果)。演出だけのもの(数字・エフェクト・セリフ)は実時間で進める。
@@ -1109,6 +1122,7 @@
     if (G.floats.length > 36) G.floats.splice(0, G.floats.length - 36);
     if (G.toastT > 0) G.toastT -= rawDt;
     if (G.rewardT > 0) G.rewardT -= rawDt;
+    bossSound(rawDt);
     // メモリのセリフ
     const gd = G.guide;
     if (gd.text && !gd.sticky) {

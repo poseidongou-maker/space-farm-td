@@ -98,9 +98,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // 右クリックメニューの収穫はそのまま
     p = await tileXY(23, 5);
     await page.mouse.click(p.x, p.y, { button: 'right' }); await sleep(300);
-    const row = await ev(`(() => { const i = SF.menu.entriesFor(23, 5).entries.findIndex((q) => q.id === 'harvest'); const e = document.querySelector('.menu .items [data-i="' + i + '"]'); if (i < 0 || !e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-    if (row) await page.mouse.click(row.x, row.y); await sleep(400);
-    ok(row && !(await grown(23, 5)) && (await ev('SF.game.storage.length')) === st0 + 3, '右クリックメニューの収穫');
+    // リングコマンド: 【収穫】のアイコンをクリック(前に回る)→ もう1回クリック(前のアイコンを実行)
+    const hv = () => ev(`(() => { const i = SF.menu.current().items.findIndex((q) => q.id === 'harvest'); const e = document.querySelector('#ctx .rlevel .ritem[data-i="' + i + '"]'); if (i < 0 || !e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    let row = await hv();
+    if (row) { await page.mouse.click(row.x, row.y); await sleep(450); row = await hv(); }
+    if (row && (await ev('SF.menu.isOpen()'))) await page.mouse.click(row.x, row.y); await sleep(400);
+    ok(row && !(await grown(23, 5)) && (await ev('SF.game.storage.length')) === st0 + 3, 'メニュー(リングコマンド)の収穫');
     ok((await ev('SF.errors.length')) === 0, 'ダブルクリック収穫で SF.errors なし');
   }
 

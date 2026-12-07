@@ -25,7 +25,13 @@ UI: ui_click, ui_hover, ui_open, ui_close, ui_deny, ui_select
 作業: till, fertilize, plant, harvest, harvest_ripe, water, build, demolish, upgrade, power_on, power_off, refine, clone_start, clone_done
 ロケット・お金: rocket_launch, rocket_land, coin, sale
 ワナ: fire_sprinkler, fire_scarecrow, fire_tractor, explosion
-敵: enemy_spawn, enemy_hit, enemy_die, enemy_eat, crow_caw, house_hit, boss_appear, boss_roar, boss_die
+敵: enemy_spawn, enemy_hit, enemy_die, enemy_eat, crow_caw, house_hit, boss_appear, boss_roar, boss_step, boss_rustle, boss_die
+
+女王イナゴの気配(`src/game.js` の `bossSound`、実時間で数える): 歩いている間は小さな「ズシン」`boss_step`(三角波の短い急降下)を 1.2 秒に1回まで(8倍以上は 2.4 秒に1回)、
+4歩に1回かすかな羽音 `boss_rustle`(8倍以上は無し)。音量は 0.38(母屋の近くで 0.5)× 早送りの減衰(×4 0.75 / ×8 0.5 / ×16 0.35)。
+うなり声 `boss_roar` は母屋から 5 マス以内に来た時に1回だけ(以前はゲーム時間 6〜10 秒ごとに鳴り、16倍速では毎秒うなっていた)。
+測定(ボスの夜・出現後 9.5 秒、各 SE を OfflineAudio で描いたエネルギーの合計): 前 ×1 -22.1 dBFS 0.11 回/秒・×4 -15.2 dBFS 0.53 回/秒・×16 -12.1 dBFS 1.05 回/秒(1 回のピーク 0.78)→
+後 ×1 -30.4 dBFS・×4 -32.9 dBFS・×16 -31.5 dBFS(1 回のピーク 0.14〜0.25、×16 は 0.3 回/秒)。
 進行: night_start, morning, season_clear, reward_pick, gameover, memori_talk(メモリのしゃべり、短い電子音), memori_alarm
 
 ## 実装メモ(src/audio.js)

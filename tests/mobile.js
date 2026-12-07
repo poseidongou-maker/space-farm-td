@@ -142,14 +142,21 @@ async function layout(T, name) {
     // タップでメニュー → タネまき▶ → ルナカブ
     await T.tapTile(23, 4); await sleep(350);
     ok(await G(() => SF.menu.isOpen()), '道具なしでマスをタップ → アクションメニュー');
-    const pi = await G(() => SF.menu.current().data.entries.findIndex((e) => e.id === 'plant'));
-    await T.tapSel(`#ctx .menu .mi[data-i="${pi}"]`); await sleep(250);
-    ok(!!(await T.rect('#ctx .flyout')), 'タネまき▶ をタップでサブメニューが開く');
-    const mr = await T.rect('#ctx .menu'), fr = await T.rect('#ctx .flyout'), sr = await T.rect('#stage');
-    ok(mr.y >= sr.y - 1 && mr.y + mr.h <= sr.y + sr.h + 1 && fr.y + fr.h <= sr.y + sr.h + 1 && fr.x >= sr.x - 1 && fr.x + fr.w <= sr.x + sr.w + 1, 'メニューとサブメニューが盤面に収まる');
+    // リングコマンド: アイコンをタップするとすぐ実行(サブはリングの中のリング)
+    const ringFits = async (name) => {
+      const R = await G(() => { const st = document.getElementById('stage').getBoundingClientRect(); const ls = [...document.querySelectorAll('#ctx .rlevel')].filter((l) => l.style.display !== 'none'); const its = [...ls[ls.length - 1].querySelectorAll('.ritem')].map((e) => e.getBoundingClientRect()); const lab = document.querySelector('#ctx .rlabel').getBoundingClientRect();
+        return { st: [st.left, st.top, st.right, st.bottom], minSize: Math.min(...its.map((b) => Math.min(b.width, b.height))), out: [...its, lab].filter((b) => b.left < st.left - 1 || b.top < st.top - 1 || b.right > st.right + 1 || b.bottom > st.bottom + 1).length }; });
+      ok(R.out === 0 && R.minSize >= 40, name + ': リングと札が盤面に収まる・アイコン ' + Math.round(R.minSize) + 'px');
+    };
+    ok(await G(() => SF.menu.current().ring), 'メニューはリングコマンド');
+    await ringFits('メインのリング');
+    const ringTap = async (pick) => { const r = await T.ev((pick) => { const c = SF.menu.current(); const i = c.items.findIndex((e) => e.id === pick.id && (pick.n == null || c.items.indexOf(e) === pick.n)); const ls = [...document.querySelectorAll('#ctx .rlevel')].filter((l) => l.style.display !== 'none'); const e = ls[ls.length - 1].querySelector(`.ritem[data-i="${pick.n != null ? pick.n : i}"]`); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, pick); if (!r) throw new Error('no ring item ' + JSON.stringify(pick)); await T.tap(r.x, r.y); };
+    await ringTap({ id: 'plant' }); await sleep(450);
+    ok((await G(() => SF.menu.current() && SF.menu.current().level)) === 'plant', 'タネまき をタップでタネのリングが開く');
+    await ringFits('タネのリング');
     await T.shot('m12_menu_ip13');
-    await T.tapSel('#ctx .flyout .mi[data-s="0"]'); await sleep(250);
-    ok(await G(() => !!SF.game.tile(23, 4).c), 'サブメニューの行をタップでまける');
+    await ringTap({ id: 'plant', n: 0 }); await sleep(300);
+    ok(await G(() => !!SF.game.tile(23, 4).c), 'リングのタネをタップでまける');
     ok((await G(() => SF.ui.tool)) === 'plant', 'まいたあとも同じタネを持っている(連続で置く)');
     ok(!!(await T.rect('#sub button')), 'タネの選択肢の帯が盤面の下に出る');
     const sb = await G(() => [...document.querySelectorAll('#sub button')].map((b) => b.getBoundingClientRect().height));
@@ -192,13 +199,16 @@ async function layout(T, name) {
     await T.tapSel('[data-cmd="cancel"]');
     // 建設メニューのサブメニューで長押し = 性能(建てない)
     await T.tapTile(19, 11); await sleep(350);
-    const bi = await G(() => SF.menu.isOpen() ? SF.menu.current().data.entries.findIndex((e) => e.id === 'build') : -1);
+    const bi = await G(() => SF.menu.isOpen() ? SF.menu.current().items.findIndex((e) => e.id === 'build') : -1);
     if (bi >= 0) {
-      await T.tapSel(`#ctx .menu .mi[data-i="${bi}"]`); await sleep(250);
-      const card = await T.rect('#ctx .flyout .bc[data-s="0"]');
+      await ringTap({ id: 'build' }); await sleep(450);
+      ok((await G(() => SF.menu.current().level)) === 'build', '建設 をタップで建物のリング');
+      await ringFits('建物のリング');
       const nb = await G(() => SF.game.buildings().length);
-      await T.touch([[card.cx, card.cy]], 700); await sleep(150);
-      ok((await G(() => SF.game.buildings().length)) === nb && (await G(() => SF.menu.isOpen())), '建設▶ のカードを長押し → 性能を見るだけ(建てない)');
+      const sp = await G(() => { const c = SF.menu.current(); const i = c.items.findIndex((e) => e.type === 'sprinkler'); const ls = [...document.querySelectorAll('#ctx .rlevel')].filter((l) => l.style.display !== 'none'); const b = ls[ls.length - 1].querySelector(`.ritem[data-i="${i}"]`).getBoundingClientRect(); return { i, x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      await T.touch([[sp.x, sp.y]], 700); await sleep(500);
+      ok((await G(() => SF.game.buildings().length)) === nb && (await G(() => SF.menu.isOpen())), '建物のアイコンを長押し → 性能を見るだけ(建てない)');
+      ok((await G(() => SF.menu.current().front)) === sp.i && /ジョウロ砲/.test(await G(() => document.querySelector('#ctx .rlabel').textContent)), '長押しした建物が前に回って名前が出る');
       await T.shot('m17_buildmenu_ip13');
       await T.tapTile(2, 3); await sleep(150);
     } else ok(false, '建設メニューが開かない');
@@ -320,8 +330,8 @@ async function layout(T, name) {
     ok(await T.ev(() => document.getElementById('tip').className !== 'hidden'), 'パソコン: マウスを乗せると情報カード');
     await P.mouse.click(c.x, c.y, { button: 'right' }); await sleep(250);
     ok(await T.ev(() => SF.menu.isOpen()), 'パソコン: 右クリックでメニュー');
-    const kb = await T.ev(() => getComputedStyle(document.querySelector('.menu .mf')).display);
-    ok(kb !== 'none', 'パソコン: メニューのキーの説明が出る');
+    const kb = await T.ev(() => document.querySelector('#ctx .rlabel .rfoot').textContent);
+    ok(/ホイール/.test(kb), 'パソコン: リングの操作の説明が出る (' + kb + ')');
     await P.keyboard.press('Escape');
     const tx = await T.ev(() => document.querySelector('#sub .hint') && document.querySelector('#sub .hint').textContent);
     ok(/クリック/.test(tx || ''), 'パソコン: 文言はクリックのまま');

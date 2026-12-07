@@ -117,6 +117,8 @@
   const wpAfter = (x, y) => { const r = G.roadAt(x, y); return r ? r.seg + 2 : null; };
   function fire(b) { if (b.fsm.state === 'fire') b.fsm.force('armed'); b.fsm.send('fire'); b.uses = (b.uses || 0) + 1; }
   // 「動かすワナ」(矢印・Uターン)が効かない時のひとこと
+  // この敵をこのパネルで動かした(e.moved は「どれかで動かされた」印。e.movedBy = 動かしたパネルの集合)
+  function markMoved(e, b) { e.moved = true; (e.movedBy || (e.movedBy = new Set())).add(b); }
   function shrug(e, text) { if (e.shrug === text) return; e.shrug = text; if (slowTalk()) G.floatText(text, e.x, e.y - 1.1, '#c0c0d0'); }
   function trigger(e, b) {
     const d = C.buildings[b.type], boss = F.noMove.includes(e.kind);
@@ -131,27 +133,28 @@
       G.explain('mochi', 'トリモチにくっついたメモ!ジタバタしている' + d.time + '秒のあいだは動けないから、ワナのいい的メモ。一晩' + d.charges + '回まで(朝に自動で張り直す)。同じ敵は' + d.recatch + '秒あけないとくっつかないメモ。');
       return true;
     }
-    // ここから「動かすワナ」(1マス矢印・Uターン矢印): 同じ敵には一晩に1回だけ
+    // ここから「動かすワナ」(1マス矢印・Uターン矢印): 1つのパネルは同じ敵に一晩に1回だけ(パネルが複数あれば、それぞれ1回ずつ)。
+    // パネルの数は有限なので、矢印どうしで押し合っても必ず終わる(1体が動かされる回数 ≦ 動かすワナの数)
     if (e.mode !== 'path') return false;
     if (boss) { shrug(e, 'びくともしない!'); G.explain('floorBoss', '女王イナゴは重すぎて、矢印のバネがへこむだけメモ…。トリモチなら少しだけ止まるメモ。'); return false; }
-    if (e.moved) { shrug(e, 'もう効かない'); G.explain('floorOnce', '矢印の床で動かせるのは、同じ敵には一晩に1回だけメモ(そうしないと母屋まで来られなくなっちゃう)。べつの敵にはちゃんと効くメモ!'); return false; }
+    if (e.movedBy && e.movedBy.has(b)) { shrug(e, 'もう効かない'); G.explain('floorOnce', '矢印のパネル1つで動かせるのは、同じ敵には一晩に1回だけメモ(そうしないと母屋まで来られなくなっちゃう)。べつのパネルなら、もう1回効くメモ!'); return false; }
     if (d.effect === 'push') {
       const [dx, dy] = DIRS[b.dir || 0], nx = b.x + dx, ny = b.y + dy, nt = G.tile(nx, ny);
       if (!nt || nt.type !== 'path') { shrug(e, '?'); return false; }
-      e.moved = true; e.pushes = (e.pushes || 0) + 1;
+      markMoved(e, b); e.pushes = (e.pushes || 0) + 1;
       e.push = { fx: e.x, fy: e.y, tx: nx + 0.5, ty: ny + 0.5 + (e.y - b.y - 0.5) * 0.5, t: 0, dur: F.pushTime, wp: wpAfter(nx, ny) || e.wp };
       fire(b);
       G.floatText('ボヨーン!', e.x, e.y - 1.2, '#ffe070', true);
       G.sfx('enemy_hit', Object.assign({ volume: 0.7, pitch: 1.6 }, panX(e.x)));
       G.emit('floorPush', { e, b });
-      G.explain('arrow', '1マス矢印で押し戻したメモ!ボヨーン!動かすワナ(矢印・Uターン)は、同じ敵には一晩に1回だけ効くメモ。');
+      G.explain('arrow', '1マス矢印で押し戻したメモ!ボヨーン!動かすワナ(矢印・Uターン)は、パネル1つにつき同じ敵に一晩1回だけ効くメモ。');
       return true;
     }
     if (d.effect === 'uturn') {
       // 来た道を前の曲がり角(G.waypoints)まで戻る。今その角にいるなら、もう1つ前の角まで
       let w = Math.max(0, e.wp - 1);
       if (w > 0 && dist(e.x, e.y, G.waypoints[w][0], G.waypoints[w][1]) < 0.6) w--;
-      e.moved = true; e.turns = (e.turns || 0) + 1;
+      markMoved(e, b); e.turns = (e.turns || 0) + 1;
       e.mode = 'uturn'; e.uturnWp = w; e.uturnFrom = [e.x, e.y];
       fire(b);
       G.floatText('くるっ!回れ右!', e.x, e.y - 1.2, '#ffb060', true);

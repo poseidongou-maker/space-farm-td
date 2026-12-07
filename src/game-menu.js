@@ -135,6 +135,7 @@
     if (c.fert) h += `<span class="cc${G.fert < c.fert ? ' lack' : ''}">${M.icon('fertilizer')}${c.fert}</span>`;
     return h;
   }
+  M.costHtml = costHtml; // リングコマンド(game-ring.js)でも使う
 
   // ---------- そのマスでできること ----------
   function E(o) { return Object.assign({ id: '', label: '', icon: 'info', key: '', cost: null, err: null, run: null, sub: null, note: '' }, o); }
@@ -288,7 +289,7 @@
       else out.rows.unshift({ ic: 'arrow', t: '向き ' + G.DIR_ARROWS[b.dir] + ': のった敵を1マス押し戻す', cls: 'good' });
     } else if (b.type === 'uturn') out.rows.unshift({ ic: 'uturn', t: 'のった敵は回れ右して、前の曲がり角まで戻る', cls: 'good' });
     else out.rows.unshift({ ic: 'mochi', t: `今夜あと ${b.charges}/${d.charges} 回くっつく(朝に張り直す)` + (b.charges ? '' : '・使い切った'), cls: b.charges ? 'good' : 'bad' });
-    out.rows.push({ ic: 'info', t: d.effect === 'stick' ? 'のった敵が' + d.time + '秒ジタバタ。カラスには効かない' : '動かすワナは同じ敵に一晩1回。女王・カラスには効かない' });
+    out.rows.push({ ic: 'info', t: d.effect === 'stick' ? 'のった敵が' + d.time + '秒ジタバタ。カラスには効かない' : 'このパネルは同じ敵に一晩1回(ほかの矢印はそれぞれ別に1回効く)。女王・カラスには効かない' });
     out.rows.push({ ic: 'kill', t: `発動 ${b.uses || 0}回` });
     out.radar = { floor: b.type };
     if (b.type === 'arrow') out.entries.push(E({ id: 'dir', label: '向きを変える', icon: 'arrow', key: 'D', sub: 'dir', b, cost: { ap: 0, free: true }, note: '今は ' + G.DIR_ARROWS[b.dir] + '(AP なし)', err: day ? null : '昼だけ変えられるメモ。' }));
@@ -609,7 +610,7 @@
       h += d.rows.slice(0, 6).map((r) => `<div class="row ${r.cls || ''}">${M.icon(r.ic)}<span>${esc(r.t)}</span></div>`).join('');
       if (tool && G.phase === 'day') {
         const err = G.check(tool, hover.x, hover.y, arg), cost = G.cost(tool, hover.x, hover.y, arg);
-        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'home' ? 'クリックで' + esc(G.robotName(G.robots[arg | 0] || {})) + 'の持ち場をここに(AP なし)' : tool === 'plant' || tool === 'build' ? '左クリックで実行(連続で置けます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
+        h += `<div class="tact ${err ? 'bad' : 'good'}">${err ? esc(err) : tool === 'harvest' ? 'ダブルクリックで収穫' : tool === 'home' ? 'クリックで' + esc(G.robotName(G.robots[arg | 0] || {})) + 'の持ち場をここに(AP なし)' : tool === 'plant' || tool === 'build' || tool === 'till' || tool === 'fert' ? '左クリックで実行(連続で使えます・Esc/右クリックで解除)' : '左クリックで実行'} <span class="costs">${err ? '' : costHtml(cost)}</span></div>`;
         if (!err && cost.ap > 1) h += `<div class="tact heavy"><i class="sweat"></i>ロボの範囲の外: 遠くまで歩くので <b>AP ${cost.ap}</b>(大変!)</div>`;
       } else if (d.entries.length) {
         if (G.phase === 'day' && !G.check('harvest', hover.x, hover.y)) h += `<div class="tact good">ダブルクリックで収穫</div>`; // 育った作物

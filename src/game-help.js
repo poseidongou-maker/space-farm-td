@@ -169,7 +169,7 @@
       [SP('solar'), 'ソーラー', '毎朝 電力+' + C.buildings.solar.gen], [SP('battery'), '蓄電池', '電力を貯める'], [SP('filter'), 'ろ過装置', '電気→きれいな水'],
       [SP('pipe'), 'パイプ', '水を遠くへ'], [SP('pole'), '電柱', '電線を遠くへ'], [SP('refinery'), '精製機', '野菜→燃料'],
       [SP('generator'), '燃料発電機', '夜、燃料→電力'], [SP('fence'), '柵', '歩く敵が通れない壁。かじられると壊れる・修理' + C.buildings.fence.repairCost + 'C'], [SP('sprinkler'), 'ジョウロ砲', '空に強い'], [SP('scarecrow'), 'かかし灯台', 'まとめて遅く・ビートルをひっくり返す'],
-      [SP('arrow_w.idle'), '1マス矢印', '道に置く床。のった敵を矢印の向きへ1マス押し戻す'], [SP('uturn.idle'), 'Uターン矢印', '道に置く床。回れ右 → 前の曲がり角まで戻る'], [SP('mochi.idle'), 'トリモチ', '道に置く床。' + C.buildings.mochi.time + '秒ジタバタ・一晩' + C.buildings.mochi.charges + '回'], [I('slow'), '動かすワナ', '矢印・Uターンは同じ敵に一晩1回だけ。女王・カラスには効かない'],
+      [SP('arrow_w.idle'), '1マス矢印', '道に置く床。のった敵を矢印の向きへ1マス押し戻す'], [SP('uturn.idle'), 'Uターン矢印', '道に置く床。回れ右 → 前の曲がり角まで戻る'], [SP('mochi.idle'), 'トリモチ', '道に置く床。' + C.buildings.mochi.time + '秒ジタバタ・一晩' + C.buildings.mochi.charges + '回'], [I('slow'), '動かすワナ', '矢印・Uターンは1枚につき同じ敵に一晩1回(複数置けばそれぞれ1回)。女王・カラスには効かない'],
     ]) + sec('作物・敵', Object.keys(C.crops).map((k) => [SP(k), C.crops[k].name, `${C.crops[k].days}日・${C.crops[k].price}C・${C.soilNames[C.crops[k].soil]}`]).concat([
       [SP('bug.walk'), 'バッタ', 'においで寄り道'], [SP('crow.walk'), 'カラス', '守りのうすい所へ'], [SP('beetle.walk'), 'ビートル', 'かたい。母屋へ'], [SP('beetle.flip'), 'ビートルの弱点', 'かかし灯台の光でひっくり返る: ' + C.beetleFlip.time + '秒 装甲0・ダメージ×' + C.beetleFlip.dmgMult], [SP('queen.walk'), '女王イナゴ', '7日目のボス'],
       [SP('chicken.walk'), '宇宙ニワトリ', '3日目から。作物をつつく。倒すと' + Math.round(C.enemies.chicken.tame * 100) + '%で家畜に'], [SP('cow.walk'), '宇宙ウシ', '4日目から。のっそり母屋へ。倒すと' + Math.round(C.enemies.cow.tame * 100) + '%で家畜に'], [SP('chicken.stuck'), 'ジタバタ', 'トリモチにくっついて動けない'],
@@ -177,7 +177,7 @@
     ])) + sec('土と しるし', [
       [SP('tile.waste'), '荒れ地', '耕すと ふつう土'], [SP('tile.plain'), 'ふつう土', 'タネがまける'], [SP('tile.rich'), '栄養土', '肥料1回'], [SP('tile.best'), '特上土', '肥料2回'],
       [I('harvest'), '収穫', '育った作物をダブルクリック(AP 0)'],
-      [I('seed'), '品種改良', '収穫で熟練度 → ポイントで 大きい⇔小さい・辛い⇔甘い・重い⇔軽い・渋い⇔淡い(AP 0・【品種】/ K)'],
+      [I('seed'), '品種改良', '収穫で熟練度 → ポイントで 小さい⇔大きい・軽い⇔重い・辛い⇔甘い・渋い⇔淡い(AP 0・【品種】/ K)'],
       [sw('wat'), '青い範囲', '水やりが届く'], [sw('pow'), '黄色の点線', '電線が届く'], [sw('bot'), 'ロボの範囲', '点線の四角。中の作業は AP 1、外は AP 2'], [sw('smell'), '赤い範囲', 'バッタのにおい'], [sw('dry'), '赤い!', '水が届かない作物'], [sw('off'), '赤い点滅', '電気のないワナ'],
     ]);
   }

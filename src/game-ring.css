@@ -1,0 +1,88 @@
+/* リングコマンド(src/game-ring.js)。マスのまわりに丸い台座のアイコンを並べる。
+   位置と大きさは JS が毎フレーム transform で決める(--r = リングの半径、--p = 台座の直径、--dep = 奥行き 0 前〜1 奥) */
+#ctx.ringmode > .rmenu { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.rmenu .rlevel { position: absolute; width: 0; height: 0; pointer-events: none; }
+
+/* やわらかく光る輪(SVG のだ円。スマホの横長の画面では横に広いだ円になる): アイコンがのる暗い帯 + ふちの光 + 回る点線。
+   内側は暗くしないので、まん中のマスが見える */
+.rmenu .rglow { position: absolute; left: -1px; top: -1px; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 8px #a080ffb0); }
+.rmenu .rglow ellipse { fill: none; }
+.rmenu .rglow .band { stroke: #22163ebb; }
+.rmenu .rglow .e1, .rmenu .rglow .e2 { stroke: #c4a8ff; stroke-width: 2; stroke-opacity: .75; }
+.rmenu .rglow .mid { stroke: #ffe8a8; stroke-opacity: .35; stroke-width: 1.5; stroke-dasharray: 2 6; animation: rdash 2.4s linear infinite; }
+@keyframes rdash { to { stroke-dashoffset: -32; } }
+/* 前(上)の印: 金色の小さな三角(回らない) */
+.rmenu .rptr { position: absolute; left: -7px; top: calc(-1 * var(--r) - var(--p) * 0.98 - 9px); width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid var(--gold);
+  filter: drop-shadow(0 2px 0 #1a1028) drop-shadow(0 0 4px #ffd27a); animation: rptr 1s ease-in-out infinite; }
+@keyframes rptr { 50% { transform: translateY(3px); } }
+
+/* アイコンの台座 */
+.rmenu .ritem { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; transform-origin: 50% 50%; will-change: transform; filter: brightness(calc(1 - var(--dep, 0) * 0.32)); }
+.rmenu .rplate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #7a5cbc, #3a2664 58%, #24163e);
+  box-shadow: 0 0 0 2px #1a1028, 0 0 0 3.5px #9a78d8, 0 3px 0 3.5px #1a1028, 0 5px 10px #0009; transition: box-shadow .12s, background .12s; }
+.rmenu .rplate::before { content: ''; position: absolute; left: 18%; top: 10%; width: 34%; height: 18%; border-radius: 50%; background: #ffffff30; transform: rotate(-20deg); } /* つやの光 */
+.rmenu .rplate .ic { width: 62%; height: 62%; position: relative; }
+.rmenu .rplate .spr { width: 82%; height: 82%; position: relative; }
+.rmenu .rplate .spr.fb { transform: scale(.7); }
+.rmenu .rplate .ic.fb { font-size: calc(var(--p) * 0.3); line-height: 1.55; border-radius: 22%; width: 56%; height: 56%; }
+.rmenu .ritem:hover .rplate { background: radial-gradient(circle at 34% 28%, #9070d8, #4a3080 58%, #2c1a4c); }
+.rmenu .ritem.front .rplate { background: radial-gradient(circle at 34% 28%, #a080f0, #4c3090 58%, #2e1c54);
+  box-shadow: 0 0 0 2px #1a1028, 0 0 0 4.5px var(--gold), 0 3px 0 4.5px #1a1028, 0 0 20px 7px #ffd27a70; animation: rfront 1.4s ease-in-out infinite; }
+@keyframes rfront { 50% { box-shadow: 0 0 0 2px #1a1028, 0 0 0 4.5px #fff0b0, 0 3px 0 4.5px #1a1028, 0 0 26px 10px #ffd27a90; } }
+/* できない: 暗く、白黒に。小さな ✕ の札 */
+.rmenu .ritem.dis .rplate { background: radial-gradient(circle at 34% 28%, #4a4458, #2a2436 60%, #1e1a28); }
+.rmenu .ritem.dis .rplate > * { filter: grayscale(1) brightness(.75); opacity: .55; }
+.rmenu .ritem.dis::after { content: '✕'; position: absolute; left: -2px; bottom: -2px; width: 15px; height: 15px; border-radius: 50%; background: #c02848; color: #fff; font: bold 10px/15px sans-serif; text-align: center; box-shadow: 0 0 0 1.5px #1a1028; }
+.rmenu .ritem.dis.front .rplate { box-shadow: 0 0 0 2px #1a1028, 0 0 0 4.5px #ff8a8a, 0 3px 0 4.5px #1a1028, 0 0 14px 4px #ff6a6a50; animation: none; }
+.rmenu .ritem.hint .rplate > * { opacity: .75; }
+.rmenu .ritem.checked .rplate { box-shadow: 0 0 0 2px #1a1028, 0 0 0 3.5px #8affa0, 0 3px 0 3.5px #1a1028, 0 5px 10px #0009; }
+.rmenu .ritem.back .rplate { background: radial-gradient(circle at 34% 28%, #5a5478, #2e2a44 60%, #201c30); }
+.rmenu .rback { font: bold calc(var(--p) * 0.48) / 1 sans-serif; color: #e8e0ff; font-style: normal; position: relative; text-shadow: 0 2px 0 #1a1028; }
+/* 札: 数・サブリング・キー */
+.rmenu .rcnt { position: absolute; right: -6px; bottom: -4px; padding: 0 4px; border-radius: 8px; background: #1a1028; color: var(--gold); font: bold 11px/15px sans-serif; box-shadow: 0 0 0 1.5px #ffd27a80; }
+.rmenu .rsub { position: absolute; right: -5px; top: 50%; margin-top: -8px; width: 14px; height: 16px; border-radius: 4px; background: var(--gold); color: #1a1028; font: bold 11px/16px sans-serif; text-align: center; box-shadow: 0 0 0 1.5px #1a1028; }
+.rmenu .rchk { position: absolute; left: -4px; top: -4px; color: #8affa0; font-size: 12px; text-shadow: 0 0 2px #000; }
+.rmenu .ritem kbd { position: absolute; left: -6px; top: -6px; margin: 0; min-width: 0; padding: 0 3px; font-size: 10px; line-height: 13px; background: #1a1028; border-color: #8a66c8; opacity: .85; }
+.rmenu .ritem.shake .rplate { animation: shakeX .28s; }
+
+/* 名前の札(マンガのふきだし風: クリーム色・太いふち・ずらした影) */
+.rmenu .rlabel { position: absolute; pointer-events: auto; min-width: 160px; max-width: min(330px, calc(100% - 8px)); padding: 5px 11px 6px; border-radius: 12px;
+  background: #fff8e4; color: #1a1028; border: 2.5px solid #1a1028; box-shadow: 4px 4px 0 #1a1028, 0 8px 22px #0007; font-size: max(12px, 1em); line-height: 1.3; }
+.rmenu .rlabel.pop { animation: rpop .22s cubic-bezier(.2, 1.4, .5, 1); }
+@keyframes rpop { from { transform: scale(.7); opacity: 0; } }
+.rmenu .rlabel.dis { background: #efe6f0; }
+.rmenu .rpath { display: flex; align-items: center; gap: .35em; font-size: .8em; color: #6a4ca0; font-weight: bold; }
+.rmenu .rpath small { color: #9a88b8; font-weight: normal; }
+.rmenu .rpath .spr { width: 1.6em; height: 1.6em; }
+.rmenu .rpath .lv { color: #a06a00; border-color: #c09030; }
+.rmenu .rname { display: flex; align-items: center; flex-wrap: wrap; gap: .45em; margin-top: 1px; }
+.rmenu .rname b { font-size: 1.22em; letter-spacing: .02em; }
+.rmenu .rname .cnt { color: #a06a00; margin-left: .3em; font-size: .85em; }
+.rmenu .rname .lock { margin-left: .4em; font-size: .75em; padding: 0 .4em; border-radius: 4px; background: #5a4a70; color: #fff; }
+.rmenu .rname .arr { font-size: .78em; color: #6a4ca0; font-weight: bold; }
+.rmenu .rlabel .costs { display: inline-flex; gap: 3px; }
+.rmenu .rlabel .cc { background: #2a1a44; }
+.rmenu .rnote { font-size: .86em; margin-top: 1px; }
+.rmenu .rnote .nt { color: #5a4a70; }
+.rmenu .rnote .why { color: #c0204a; font-weight: bold; font-size: 1em; }
+.rmenu .rnote .why::before { content: '✕ '; }
+.rmenu .rnote .hintw { color: #7a6a90; }
+.rmenu .rfoot { margin-top: 3px; padding-top: 2px; border-top: 1px dashed #1a102830; font-size: .7em; color: #8a7aa0; }
+
+/* 横のカード(情報・建物の性能) */
+.rmenu .rcard { position: absolute; pointer-events: auto; padding: 5px 7px; width: calc(150px * var(--t)); max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: hidden;
+  background: var(--panel); border: 1px solid #8a66c8; border-radius: 8px; box-shadow: 0 8px 24px #000a, inset 0 1px 0 #ffffff18; }
+.rmenu .rcard.in { animation: ctxIn .14s ease-out; }
+.rmenu .rcard .rch { display: flex; align-items: center; gap: .4em; padding-bottom: 3px; border-bottom: 1px solid #ffffff18; }
+.rmenu .rcard .rch b { font-size: 1.05em; color: #fff; }
+.rmenu .rcard .rows { border-bottom: none; }
+.rmenu .rcard .mrad { border-bottom: none; }
+.rmenu .rcard .rk { align-self: center; }
+.touch .rmenu .rlabel { max-width: min(300px, calc(100% - 8px)); }
+.touch .rmenu .rfoot { font-size: 11px; }
+.mob .rmenu .rcard { width: min(250px, 42%); font-size: 12px; overflow-y: auto; }
+
+/* 道具を続けて使う札(#chainTip)の「✕ 置けない理由」(game-ui.js の miss) */
+#chainTip .miss { display: none; margin-left: .5em; padding: 0 .5em; border-radius: 1em; background: #5a1a2a; color: #ffb0bc; font-weight: bold; }
+#chainTip .miss.on { display: inline-block; animation: chainIn .2s ease-out; }

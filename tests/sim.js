@@ -512,21 +512,35 @@ if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.ex
   steps(60 * 6, () => { if (e.push && !pushedAt) pushedAt = e.x; if ((ev.floorPush || 0) > p0) minX = Math.min(minX, e.x); });
   ok((ev.floorPush || 0) === p0 + 1 && e.moved && Math.abs(minX - 9.5) < 0.05 && pushedAt > 10.2, '1マス矢印で1マス押し戻す (押された位置 ' + (pushedAt || 0).toFixed(2) + ' → ' + minX.toFixed(2) + ')');
   steps(60 * 8);
-  ok((ev.floorPush || 0) === p0 + 1 && e.x > 12, '同じ敵は二度押されない(一晩1回)・道は進める x=' + e.x.toFixed(2));
+  ok((ev.floorPush || 0) === p0 + 1 && e.x > 12 && e.movedBy.size === 1, '同じパネルは同じ敵を二度押さない(一晩1回)・道は進める x=' + e.x.toFixed(2));
   ok(G.tile(10, 3).b.uses === 1, '発動の回数');
   // 矢印の先が道でなければ何も起きない / 女王は重くて動かない / カラスは飛んでいるので効かない
   setup(62, [[10, 3, 'arrow', 0]]);
   e = mk('beetle', 8.5, 3.5); const q = mk('queen', 7.0, 3.5), cr = mk('crow', 7.0, 3.5); cr.eats = 9; G.enemies.push(e, q, cr);
   const p1 = ev.floorPush || 0; steps(60 * 8);
   ok((ev.floorPush || 0) === p1 && !e.moved && !q.moved && e.x > 11, '先が道じゃない向き・女王・カラスには効かない');
-  // 2) Uターン矢印: 回れ右して前の曲がり角まで戻る → また進む。動かすワナは2つ目も効かない
+  // 2) Uターン矢印: 回れ右して前の曲がり角まで戻る → また進む。Uターンはもう効かないが、べつの矢印は1回効く
   setup(63, [[10, 3, 'uturn'], [12, 3, 'arrow']]);
   e = mk('beetle', 8.5, 3.5); e.d = Object.assign({}, C.enemies.beetle, { speed: 1 }); G.enemies.push(e);
   let turnX = 99, back = false, u0 = ev.floorUturn || 0, pz = ev.floorPush || 0;
   steps(60 * 25, () => { if (e.mode === 'uturn') turnX = Math.min(turnX, e.x); if (e.mode === 'path' && turnX < 99 && !back) back = true; });
   ok((ev.floorUturn || 0) === u0 + 1 && Math.abs(turnX - 6.5) < 0.05 && back, 'Uターン: 曲がり角 (6,3) まで戻った (' + turnX.toFixed(2) + ')');
   ok(e.x > 13 || e.y > 4 || e.mode === 'house', 'Uターンのあと、もう一度パネルを通っても回らずに進む (' + e.x.toFixed(1) + ',' + e.y.toFixed(1) + ' ' + e.mode + ')');
-  ok((ev.floorPush || 0) === pz, '動かすワナは同じ敵に一晩1回だけ(Uターンのあとの矢印は効かない)');
+  ok((ev.floorPush || 0) === pz + 1 && (ev.floorUturn || 0) === u0 + 1 && e.movedBy.size === 2, 'パネルごとに1回: Uターンのあと、べつの矢印は1回だけ効く (押し ' + ((ev.floorPush || 0) - pz) + ' 回)');
+  // 2b) 矢印を2つ並べる: それぞれが同じ敵を1回ずつ押す(合計2回)
+  setup(66, [[10, 3, 'arrow'], [12, 3, 'arrow']]);
+  e = mk('beetle', 8.5, 3.5); G.enemies.push(e);
+  let pa = ev.floorPush || 0; steps(60 * 20);
+  ok((ev.floorPush || 0) === pa + 2 && G.tile(10, 3).b.uses === 1 && G.tile(12, 3).b.uses === 1 && e.x > 13, '矢印2つ: それぞれ1回ずつ効く (押し ' + ((ev.floorPush || 0) - pa) + ' 回・x=' + e.x.toFixed(1) + ')');
+  // べつの敵にはまた効く
+  const e2 = mk('bug', 8.5, 3.5); e2.d = Object.assign({}, C.enemies.bug, { target: 'house' }); G.enemies.push(e2);
+  pa = ev.floorPush || 0; steps(60 * 20);
+  ok((ev.floorPush || 0) === pa + 2, 'べつの敵にもそれぞれ1回ずつ効く (' + ((ev.floorPush || 0) - pa) + ' 回)');
+  // 2c) 向かい合わせの矢印(→ ←)で押し合っても、それぞれ1回で終わる(無限ループにならない)
+  setup(67, [[10, 3, 'arrow', 1], [11, 3, 'arrow', 3]]);
+  e = mk('beetle', 8.5, 3.5); G.enemies.push(e);
+  pa = ev.floorPush || 0; steps(60 * 25);
+  ok((ev.floorPush || 0) === pa + 2 && e.x > 12.5 && !e.push, '向かい合わせの矢印: 押し合いは2回で終わって先へ進む (押し ' + ((ev.floorPush || 0) - pa) + ' 回・x=' + e.x.toFixed(1) + ')');
   // 3) トリモチ: 1.5秒ジタバタ。一晩3回まで。同じ敵は4秒あけないとくっつかない
   setup(64, [[9, 3, 'mochi'], [10, 3, 'mochi']]);
   const M = C.buildings.mochi;
@@ -613,48 +627,51 @@ if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.ex
   ok(B.st('turnip').xp === BC.xpHarvest * 3 + BC.xpRipe * 2 && B.points('turnip') === 1, '完熟は熟練度+' + (BC.xpHarvest + BC.xpRipe) + ' → しきい値' + BC.thresholds[0] + 'でポイント1 (xp ' + B.st('turnip').xp + ')');
   ok(G.told.breed, 'はじめてのポイントでメモリが説明');
   // ポイントを使う(AP は使わない)
-  const ap0 = G.ap, d1 = Object.assign(B.zero(), { size: -1 });
+  const ap0 = G.ap, d1 = Object.assign(B.zero(), { size: 1 });
   ok(B.cost('turnip', d1) === 1 && B.apply('turnip', d1) && B.points('turnip') === 0 && G.ap === ap0, '1ポイントで大きい+1(AP 0)');
-  ok(!B.apply('turnip', Object.assign(B.zero(), { size: -2 })), 'ポイントが足りないと変えられない');
-  ok(!B.apply('turnip', Object.assign(B.zero(), { size: -1 })), '変えるところがない');
+  ok(!B.apply('turnip', Object.assign(B.zero(), { size: 2 })), 'ポイントが足りないと変えられない');
+  ok(!B.apply('turnip', Object.assign(B.zero(), { size: 1 })), '変えるところがない');
   B.st('turnip').xp = BC.thresholds[3]; // ポイント +3
-  ok(B.points('turnip') === 3 && !B.apply('turnip', Object.assign(B.zero(), { size: -5 })), '3段階より先はだめ');
-  ok(B.cost('turnip', Object.assign(B.zero(), { size: 1 })) === 2, '反対側へ動かすのも1段階1ポイント');
+  ok(B.points('turnip') === 3 && !B.apply('turnip', Object.assign(B.zero(), { size: 5 })), '3段階より先はだめ');
+  ok(B.cost('turnip', Object.assign(B.zero(), { size: -1 })) === 2, '反対側へ動かすのも1段階1ポイント');
   // 名前
   const N = (o) => B.name('turnip', Object.assign(B.zero(), o));
-  const names = [N({}), N({ size: -1 }), N({ size: -2 }), N({ size: -3 }), N({ size: 1 }), N({ weight: 2 }), N({ taste: 2, size: -2 }), N({ size: -1, taste: 3 }), N({ size: -1, taste: 2, weight: -1, astr: 1 }), N({ astr: -3, weight: -2 })];
+  const names = [N({}), N({ size: 1 }), N({ size: 2 }), N({ size: 3 }), N({ size: -1 }), N({ weight: -2 }), N({ taste: 2, size: 2 }), N({ size: 1, taste: 3 }), N({ size: 1, taste: 2, weight: 1, astr: 1 }), N({ astr: -3, weight: 2 })];
   console.log('breed names:', names.join(' / '));
   ok(names[0] === 'ルナカブ' && names[1] === 'やや大きいルナカブ' && names[2] === '大きいルナカブ' && names[3] === 'とても大きいルナカブ' && names[4] === 'やや小さいルナカブ' && names[5] === '軽いルナカブ', '名前(1つ): ' + names.slice(0, 6));
   ok(names[6] === '大きくて甘いルナカブ' && names[7] === 'とても甘くてやや大きいルナカブ' && names[8] === '甘くてやや大きいルナカブ' && names[9] === 'とても渋くて重いルナカブ', '名前(2つ、強い順・連用形): ' + names.slice(6));
   ok(B.name('melon', Object.assign(B.zero(), { taste: -1 })) === 'やや辛いクリスタルメロン', '辛い');
+  ok(BC.axes.map((a) => a.a + '⇔' + a.b).join(' / ') === '小さい⇔大きい / 軽い⇔重い / 辛い⇔甘い / 渋い⇔淡い', '軸の順と向き(左 = ◀ = マイナス): ' + BC.axes.map((a) => a.a + '⇔' + a.b).join(' / '));
+  ok(N({ size: 1, weight: 1 }) === 'やや大きくてやや重いルナカブ' && N({ weight: 1, taste: 1 }) === 'やや重くてやや甘いルナカブ', '同じ強さなら 大きさ → 重さ → 味 の順: ' + N({ size: 1, weight: 1 }) + ' / ' + N({ weight: 1, taste: 1 }));
   // 効果
   const T = (o) => Object.assign(B.zero(), o);
-  ok(Math.abs(B.priceMult(T({ size: -2 })) - (1 + 2 * BC.effects.size.a.price)) < 1e-9 && B.priceMult(T({ size: 2 })) < 1, '大きいは売値アップ・小さいは売値ダウン');
-  ok(B.days('melon', T({ size: 3 })) < C.crops.melon.days && B.days('turnip', T({ size: 3 })) === 1, '小さいは早く育つ(最低1日): メロン ' + B.days('melon', T({ size: 3 })) + '日');
+  ok(B.look(T({ size: 2 })).s > 1 && B.look(T({ size: -2 })).s < 1, '見た目: 大きい(+)は大きく、小さい(−)は小さく描く');
+  ok(Math.abs(B.priceMult(T({ size: 2 })) - (1 + 2 * BC.effects.size.b.price)) < 1e-9 && B.priceMult(T({ size: -2 })) < 1, '大きいは売値アップ・小さいは売値ダウン');
+  ok(B.days('melon', T({ size: -3 })) < C.crops.melon.days && B.days('turnip', T({ size: -3 })) === 1, '小さいは早く育つ(最低1日): メロン ' + B.days('melon', T({ size: -3 })) + '日');
   ok(B.smell(T({ taste: 2 })) === 2 * BC.effects.taste.b.smell && B.smell(T({ taste: -1 })) < 0, '甘いはにおう・辛いはにおわない');
-  ok(B.eatMult(T({ weight: -2 })) > 1 && B.load(T({ weight: -2 })) > 1 && B.load(T({ weight: 3 })) < 1, '重い: 食べる時間+・ロケット重い / 軽い: ロケット軽い');
+  ok(B.eatMult(T({ weight: 2 })) > 1 && B.load(T({ weight: 2 })) > 1 && B.load(T({ weight: -3 })) < 1, '重い: 食べる時間+・ロケット重い / 軽い: ロケット軽い');
   ok(B.crow(T({ astr: -3 })) === Infinity && B.crow(T({ astr: -1 })) > 0 && B.crow(T({ astr: 2 })) < 0, '渋い+3はカラスが来ない');
   ok(B.poorMult(T({ astr: 3 })) > C.poorSoilMult && B.poorMult(T({ astr: 3 })) <= 1, '淡い: 合わない土でも売値が下がりにくい');
-  ok(B.lines(B.mods(T({ size: -1 }))).length === 2 && B.sideLines('weight', 2).every((l) => l.t), '効果の説明');
+  ok(B.lines(B.mods(T({ size: 1 }))).length === 2 && B.sideLines('weight', 2).every((l) => l.t), '効果の説明');
   // 植えた時の性質が作物に残る(あとで変えても植わっている作物はそのまま)
-  ok(B.apply('turnip', T({ size: -2, taste: 2 })), '大きい+2・甘い+2');
+  ok(B.apply('turnip', T({ size: 2, taste: 2 })), '大きい+2・甘い+2');
   G.ap = 99; A('plant', 23, 4, 'turnip');
   const c = G.tile(23, 4).c;
-  ok(c.tr && c.tr.size === -2 && c.tr.taste === 2 && G.cropName(c) === '大きくて甘いルナカブ', '植えた作物の名前 ' + G.cropName(c));
+  ok(c.tr && c.tr.size === 2 && c.tr.taste === 2 && G.cropName(c) === '大きくて甘いルナカブ', '植えた作物の名前 ' + G.cropName(c));
   B.st('turnip').tr.size = 0;
-  ok(c.tr.size === -2, '植えた後に変えても作物の性質はそのまま');
+  ok(c.tr.size === 2, '植えた後に変えても作物の性質はそのまま');
   const it = { crop: 'turnip', mult: 1, tr: c.tr };
   ok(G.price(it) === Math.round(C.crops.turnip.price * (1 + G.relics.price) * B.priceMult(c.tr)) && G.price(it) > G.price({ crop: 'turnip', mult: 1 }), '売値に品種改良 ' + G.price(it));
   const menu = MN.entriesFor(23, 4);
   ok(menu.title === '大きくて甘いルナカブ' && menu.entries.some((e) => e.id === 'breed') && menu.rows.some((r) => String(r.t).includes('品種')), '作物のメニュー: 名前・品種改良・性質');
   ok(MN.subEntries('plant', 24, 5)[0].label === B.name('turnip'), 'タネまきのメニューは今の品種の名前');
   // 小さい: 育つ日数が植えた時に決まる
-  B.st('melon').tr.size = 3; G.seeds.melon = 1; G.tile(25, 8).soil = 3; A('plant', 25, 8, 'melon');
+  B.st('melon').tr.size = -3; G.seeds.melon = 1; G.tile(25, 8).soil = 3; A('plant', 25, 8, 'melon');
   ok(G.tile(25, 8).c.need === B.days('melon', B.st('melon').tr) && G.cropDays(G.tile(25, 8).c) < C.crops.melon.days, '小さいメロンは早く育つ ' + G.tile(25, 8).c.need + '日');
   // ロケット: 軽い野菜はたくさん積める
-  G.storage = []; for (let i = 0; i < 40; i++) G.storage.push({ crop: 'turnip', mult: 1, tr: T({ weight: 3 }) });
+  G.storage = []; for (let i = 0; i < 40; i++) G.storage.push({ crop: 'turnip', mult: 1, tr: T({ weight: -3 }) });
   const ri = G.rocketInfo();
-  ok(ri.items.length > C.rocket.capacity && ri.items.length === Math.floor(C.rocket.capacity / B.load(T({ weight: 3 })) + 1e-6), '軽い野菜はロケットに' + ri.items.length + '個');
+  ok(ri.items.length > C.rocket.capacity && ri.items.length === Math.floor(C.rocket.capacity / B.load(T({ weight: -3 })) + 1e-6), '軽い野菜はロケットに' + ri.items.length + '個');
   G.storage = []; for (let i = 0; i < 30; i++) G.storage.push({ crop: 'turnip', mult: 1 });
   ok(G.rocketInfo().items.length === C.rocket.capacity, 'ふつうの野菜は' + C.rocket.capacity + '個');
   // 重い作物は食べるのに時間がかかる(夜に確かめる)
@@ -667,7 +684,7 @@ if (SF.errors.length) { console.log('errors', SF.errors.slice(0, 5)); process.ex
     let n = 0; while (n < 60 * 20 && cr.fsm.state !== 'eaten') { G.step(C.simStep); n++; }
     return n / 60;
   };
-  const t0 = eatAt({}), t3 = eatAt({ weight: -3 });
+  const t0 = eatAt({}), t3 = eatAt({ weight: 3 });
   console.log('eat time normal', t0.toFixed(2), 'heavy+3', t3.toFixed(2));
   ok(t3 > t0 * 1.5, '重い作物は食べるのに時間がかかる ' + t0.toFixed(2) + ' → ' + t3.toFixed(2));
   G.newRun(79);

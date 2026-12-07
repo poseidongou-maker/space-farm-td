@@ -282,6 +282,37 @@
     if (extra) nodes.push(extra);
     return (x, y) => nodes.some((n) => dist(n.x, n.y, x, y) <= C.rules.waterReach + 0.01);
   }
+  const isPowerB = (type) => !!(C.buildings[type] && (C.buildings[type].source || type === 'pole'));
+  const reach = (bx, by) => (x, y) => dist(bx, by, x, y) <= C.wireRange + 0.01;
+  // (bx, by) の設備から電気が届くワナ・電柱(範囲の中にあるもの + その電柱の先につながっているもの)
+  let powerMarks = [];
+  function powerFed(bx, by, self) {
+    const inR = reach(bx, by), out = [];
+    const via = (o) => { for (let n = o.wireFrom, i = 0; n && i < 50; n = n.wireFrom, i++) if (n === self) return true; return false; };
+    for (const o of G.buildings()) {
+      if (o === self) continue;
+      const k = C.buildings[o.type].kind;
+      if (k !== 'trap' && k !== 'pole') continue;
+      if (inR(o.x, o.y) || (self && via(o))) out.push({ b: o, on: !!o.connected || !self });
+    }
+    return out;
+  }
+  // 電気が届くワナ・電柱の印(黄色い四隅のかぎと小さな稲妻)。建物より上に描く
+  function drawPowerMarks() {
+    if (!powerMarks.length) return;
+    const k = Math.round(Math.sin(clock * 6) * 0.6 + 0.6);
+    for (const { b, on } of powerMarks) {
+      const X = b.x * T, Y = C.TOP + b.y * T, col = on ? '#ffe060' : '#b0b0c0', L = 4;
+      ctx.fillStyle = col;
+      for (const [cx, cy, sx, sy] of [[X - k, Y - k, 1, 1], [X + T - 1 + k, Y - k, -1, 1], [X - k, Y + T - 1 + k, 1, -1], [X + T - 1 + k, Y + T - 1 + k, -1, -1]]) {
+        ctx.fillRect(sx > 0 ? cx : cx - L + 1, cy, L, 1); ctx.fillRect(cx, sy > 0 ? cy : cy - L + 1, 1, L);
+      }
+      // 稲妻(右上)
+      const bx = X + T - 4, by = Y - 3;
+      ctx.fillStyle = '#1a1028'; ctx.fillRect(bx - 1, by - 1, 5, 7);
+      ctx.fillStyle = col; ctx.fillRect(bx + 1, by, 2, 1); ctx.fillRect(bx, by + 1, 2, 1); ctx.fillRect(bx, by + 2, 3, 1); ctx.fillRect(bx + 1, by + 3, 2, 1); ctx.fillRect(bx + 1, by + 4, 1, 1);
+    }
+  }
   function powerCover(extra) {
     const nodes = G.powerNodes();
     if (extra) nodes.push(extra);
@@ -310,7 +341,9 @@
     const hb = hover && G.tile(hover.x, hover.y) && G.tile(hover.x, hover.y).b;
     const kind = b && C.buildings[b] && C.buildings[b].kind;
     const water = (day && (tool === 'plant' || b === 'filter' || b === 'pipe' || (preview && preview.water))) || (!tool && hb && (hb.type === 'filter' || hb.type === 'pipe'));
-    const power = (day && (kind === 'trap' || kind === 'pole' || (preview && preview.power))) || (!tool && hb && hb.type === 'pole');
+    const hbPow = !tool && hb && isPowerB(hb.type) ? hb : null; // マウスを乗せた電気の設備(ソーラー・蓄電池・発電機・電柱)
+    const power = (day && (kind === 'trap' || (b && isPowerB(b)) || (preview && preview.power))) || !!hbPow;
+    powerMarks = [];
     if (water) {
       let extra = null;
       if (at && (b === 'filter' || (b === 'pipe' && (G.waterNodes || []).some((n) => dist(n.x, n.y, at.x, at.y) <= C.rules.pipeLink + 0.01)))) extra = { x: at.x, y: at.y };
@@ -321,8 +354,17 @@
     }
     if (power) {
       const base = powerCover(null);
-      region(base, 'rgba(255,224,96,0.13)', 'rgba(255,224,96,0.75)', true);
-      if (at && kind === 'pole' && G.powered(at.x, at.y)) { const ex = powerCover({ x: at.x, y: at.y }); region((x, y) => ex(x, y) && !base(x, y), 'rgba(255,240,140,0.22)', null); }
+      if (hbPow) region(base, 'rgba(255,224,96,0.05)', 'rgba(255,224,96,0.3)', true); // 1つの設備を見ている時は、電線全体はうすく
+      else region(base, 'rgba(255,224,96,0.13)', 'rgba(255,224,96,0.75)', true);
+      // 置く前: 電源(ソーラー・蓄電池・発電機)はどこでも、電柱は電線が届く所なら、新しく届く範囲を明るく
+      if (at && b && isPowerB(b) && (C.buildings[b].source || G.powered(at.x, at.y))) { const ex = powerCover({ x: at.x, y: at.y }); region((x, y) => ex(x, y) && !base(x, y), 'rgba(255,240,140,0.22)', null); }
+      if (at && b && isPowerB(b)) { region(reach(at.x, at.y), 'rgba(255,224,96,0.10)', 'rgba(255,244,170,0.95)', true); powerMarks = powerFed(at.x, at.y, null); }
+      // マウスを乗せた設備: その設備の電線が届く範囲(wireRange マス)を濃く + そこから電気をもらうワナ・電柱に印
+      if (hbPow) {
+        const live = hbPow.connected || C.buildings[hbPow.type].source;
+        region(reach(hbPow.x, hbPow.y), live ? 'rgba(255,224,96,0.22)' : 'rgba(200,200,220,0.12)', live ? 'rgba(255,244,170,0.95)' : 'rgba(220,220,235,0.8)', true);
+        if (live) powerMarks = powerFed(hbPow.x, hbPow.y, hbPow);
+      }
     }
     // バッタのにおい(夕方・夜のはじめ・「夜にする」に乗せた時)
     const smell = (day && (G.ap === 0 || nightHover)) || (G.phase === 'night' && G.nightT < 8);
@@ -381,6 +423,83 @@
     }
   }
 
+  // ---------- 持っている道具(カーソルの右上にアイコン、建設は建物の影と名前の札)----------
+  // 道具を持つと、黄色いカーソルの右上に道具のアイコンがふわふわ付いてくる(スマホは最後にタップしたマス)。
+  // 建設は置こうとしている建物の影をマスに出す(置ける = 緑、置けない = 赤)。名前の札は高解像度の文字(toolLabel)
+  const TOOL_ICON = { till: 'till', fert: 'fertilizer', plant: 'plant', harvest: 'harvest', build: 'build', home: 'clone' };
+  const GHOST_REF = { solar: 'solar.on', battery: 'battery.on', filter: 'filter.on', refinery: 'refinery.on', generator: 'generator.on', pole: 'pole.on', pipe: 'pipe.on', fence: 'fence.m10s0', sprinkler: 'sprinkler.armed', scarecrow: 'scarecrow.armed', tractor: 'tractor.armed', arrow: 'arrow_w.idle', uturn: 'uturn.idle', mochi: 'mochi.idle' };
+  const ghostC = document.createElement('canvas'); ghostC.width = 48; ghostC.height = 64;
+  const gctx = ghostC.getContext('2d');
+  function toolGhost(at, bad) {
+    if (tool !== 'build' || !toolArg || !C.buildings[toolArg] || MN.isOpen()) return;
+    const d = C.buildings[toolArg], tl = G.tile(at.x, at.y);
+    if (d.kind === 'floor' && !bad) return; // 置ける床のワナは floorGhost が向きつきで描く
+    const X = at.x * T, Y = C.TOP + at.y * T;
+    ctx.fillStyle = bad ? 'rgba(255,70,70,0.22)' : 'rgba(110,255,130,0.2)'; ctx.fillRect(X, Y, T, T);
+    if (bad && tl && (tl.b || tl.c || tl.type === 'water' || G.fixedAt(at.x, at.y))) return; // ふさがっているマスは色だけ(重ねると見にくい)
+    const ref = d.kind === 'floor' ? (toolArg === 'arrow' ? 'arrow_' + 'nesw'[G.autoDir ? G.autoDir(at.x, at.y) : 3] + '.idle' : toolArg + '.idle') : GHOST_REF[toolArg] || toolArg + '.idle';
+    if (!SF.getAnim(ref)) return;
+    gctx.globalCompositeOperation = 'source-over'; gctx.clearRect(0, 0, 48, 64);
+    SF.drawSprite(gctx, ref, clock, 24, 56);
+    gctx.globalCompositeOperation = 'source-atop'; gctx.fillStyle = bad ? 'rgba(255,60,60,0.55)' : 'rgba(120,255,140,0.35)'; gctx.fillRect(0, 0, 48, 64);
+    gctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.55 + 0.15 * Math.sin(clock * 6);
+    ctx.drawImage(ghostC, px(at.x + 0.5) - 24, py(at.y + 0.5) - 56);
+    ctx.globalAlpha = 1;
+  }
+  // アイコンの位置(マスの右上。右の端では左上)
+  function toolIconPos() {
+    if (!hover || G.phase !== 'day' || !tool || MN.isOpen() || !TOOL_ICON[tool]) return null;
+    const right = hover.x < C.COLS - 1;
+    return { x: right ? hover.x * T + T - 3 : hover.x * T - 5, y: C.TOP + hover.y * T + 1 + Math.round(Math.sin(clock * 4.5) * 1.2), right };
+  }
+  function toolIcon() {
+    const p = toolIconPos(); if (!p) return;
+    const bad = !!G.check(tool, hover.x, hover.y, toolArg);
+    // 小さな丸い台座 + 8x8 のアイコン(ふわふわ上下)
+    ctx.fillStyle = '#1a1028'; ctx.fillRect(p.x - 1, p.y - 8, 10, 10); ctx.fillRect(p.x - 2, p.y - 7, 12, 8);
+    ctx.fillStyle = bad ? '#7a2a3a' : '#ffd27a'; ctx.fillRect(p.x, p.y - 7, 8, 8); ctx.fillRect(p.x - 1, p.y - 6, 10, 6);
+    ctx.fillStyle = bad ? '#3a1a26' : '#3a2660'; ctx.fillRect(p.x, p.y - 6, 8, 6); ctx.fillRect(p.x + 1, p.y - 7, 6, 8);
+    if (!spr('icons.' + TOOL_ICON[tool], p.x + 4, p.y + 1)) { ctx.fillStyle = '#ffd27a'; ctx.fillRect(p.x + 2, p.y - 5, 4, 4); }
+  }
+  // 名前の札(建設 = 建物の名前と値段、タネまき = 作物の名前と残り)。高解像度のキャンバスに
+  function toolLabel() {
+    const p = toolIconPos(); if (!p || (tool !== 'build' && tool !== 'plant') || !toolArg) return;
+    const isB = tool === 'build', d = isB ? C.buildings[toolArg] : C.crops[toolArg]; if (!d) return;
+    const name = isB ? d.name : cropNm(toolArg), sub = isB ? d.cost + 'C' : '×' + (G.seeds[toolArg] | 0);
+    const ref = isB ? GHOST_REF[toolArg] || toolArg + '.idle' : toolArg + '.grown';
+    const fs = Math.max(11, Math.round(4.6 * S));
+    uctx.font = `bold ${fs}px "BIZ UDPGothic", "Meiryo", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif`;
+    const tw = uctx.measureText(name).width, sw = uctx.measureText(' ' + sub).width;
+    const ic = Math.round(fs * 1.35), pad = Math.round(fs * 0.35), w = ic + pad * 3 + tw + sw, h = Math.round(fs * 1.6);
+    let x = (p.x + 11) * S, y = (p.y - 7) * S - h / 2 + 2 * S;
+    if (!p.right || x + w > C.W * S - 4) x = (p.x - 3) * S - w;
+    x = Math.max(4, x); y = Math.max(4, y);
+    uctx.save();
+    uctx.fillStyle = '#1a1028e8'; uctx.strokeStyle = G.check(tool, hover.x, hover.y, toolArg) ? '#ff7a7a' : '#ffd27a'; uctx.lineWidth = 2;
+    uctx.beginPath(); if (uctx.roundRect) uctx.roundRect(x, y, w, h, h / 2); else uctx.rect(x, y, w, h); uctx.fill(); uctx.stroke();
+    if (SF.getAnim(ref)) { const sc = Math.max(1, Math.round((ic / 16) * dpr)) / dpr; SF.drawSprite(uctx, ref, clock, x + pad + ic / 2, y + h / 2 + 8 * sc, sc); }
+    uctx.textAlign = 'left'; uctx.textBaseline = 'middle';
+    uctx.fillStyle = '#ffffff'; uctx.fillText(name, x + pad * 2 + ic, y + h / 2 + 1);
+    uctx.fillStyle = isB && G.money < d.cost ? '#ff8a8a' : '#ffd27a'; uctx.fillText(' ' + sub, x + pad * 2 + ic + tw, y + h / 2 + 1);
+    uctx.restore();
+  }
+  // 置けないマスをクリックした時の小さな ✕(エラーで止めずに、そのマスだけ飛ばす)
+  const misses = [];
+  function drawMisses() {
+    for (let i = misses.length - 1; i >= 0; i--) {
+      const m = misses[i], k = (clock - m.t0) / 0.6;
+      if (k >= 1 || k < 0) { misses.splice(i, 1); continue; }
+      const cx = m.x * T + 8, cy = C.TOP + m.y * T + 8 - Math.round(k * 4), r = k < 0.15 ? 2 + k / 0.15 * 3 : 5 - Math.min(1, (k - 0.15) * 2);
+      ctx.globalAlpha = k < 0.6 ? 1 : (1 - k) / 0.4;
+      for (const [col, w] of [['#1a1028', 3], ['#ff5a6a', 1]]) {
+        ctx.fillStyle = col;
+        for (let j = -r; j <= r; j++) { ctx.fillRect(Math.round(cx + j - w / 2), Math.round(cy + j - w / 2), w, w); ctx.fillRect(Math.round(cx + j - w / 2), Math.round(cy - j - w / 2), w, w); }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
   // ---------- 描画 ----------
   function render() {
     const off = FX.offset();
@@ -404,7 +523,7 @@
     floorGhost();
     // 電線と「電気・水がどこへ流れるか」は盤面のいちばん上(drawFlowTop。建物・作物・ロボ・影より上、UI のパネルより下)
     // カーソル
-    if (hover && G.phase === 'day' && tool) cursor(hover.x, hover.y, G.check(tool, hover.x, hover.y, toolArg) ? '#ff6060' : '#80ff80');
+    if (hover && G.phase === 'day' && tool) { const bad = G.check(tool, hover.x, hover.y, toolArg); toolGhost(hover, bad); cursor(hover.x, hover.y, bad ? '#ff6060' : '#ffd27a'); }
     else if (hover && G.phase !== 'title') cursor(hover.x, hover.y, '#ffffffc0');
     const mc = MN.current(); if (mc) cursor(mc.x, mc.y, '#ffd27a');
     // エンティティ(y順)
@@ -436,6 +555,7 @@
     FX.drawLights(ctx, clock);
     FX.drawAmbient(ctx, clock);
     drawFlowTop();
+    toolIcon(); drawMisses();
     FX.drawAlert(ctx, clock);
     ctx.restore();
     vctx.imageSmoothingEnabled = false;
@@ -448,6 +568,7 @@
       const x0 = px(b.x + 0.5) + 0.5, y0 = py(b.y + 0.5) - 10, x1 = px(b.wireFrom.x + 0.5) + 0.5, y1 = py(b.wireFrom.y + 0.5) - 10;
       ctx.strokeStyle = '#2a1a1aa0'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 4, x1, y1); ctx.stroke();
     }
+    drawPowerMarks();
     if (SF.help && SF.help.drawBoard) SF.help.drawBoard(ctx, clock, hover, tool);
   }
   // ロボ。AP 2 の作業(範囲の外)の間は、汗をかいて よろよろ・ぜえぜえ(game-fx.js が汗と「ふぅ…」を出す)
@@ -665,6 +786,7 @@
     drawRocketTop();
     FX.drawCoins(tctx, S);
     FX.drawBanners(tctx, S, clock);
+    toolLabel();
   }
 
   // ---------- HUD ----------
@@ -849,8 +971,8 @@
     // 連続で置ける案内(下の段は建物のボタンでいっぱいなので、盤面の下に小さな札で出す)
     let ch = $('chainTip');
     if (!ch) { ch = Object.assign(document.createElement('div'), { id: 'chainTip' }); $('stage').append(ch); }
-    const chain = day && (tool === 'plant' || tool === 'build');
-    if (chain) { const nm = tool === 'plant' ? cropNm(toolArg) : (C.buildings[toolArg] || {}).name; ch.innerHTML = `${I(tool)}<b>${nm || ''}</b> 連続で置けます・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除'); }
+    const chain = day && CHAIN[tool];
+    if (chain) { const nm = tool === 'plant' ? cropNm(toolArg) : tool === 'build' ? (C.buildings[toolArg] || {}).name : CHAIN[tool][1]; ch.innerHTML = `${I(CHAIN[tool][0])}<b>${nm || ''}</b> ${CHAIN[tool][2]}・` + (touchMode ? '<b class="x">✕</b>で解除' : '<kbd>Esc</kbd>/<kbd>右クリック</kbd>で解除') + '<span class="miss"></span>'; }
     ch.className = chain ? 'chain show' : 'chain';
     for (const [id, name, ic] of CMDS) {
       if (id === 'guard') { const g = btn(tb, `${I(ic)}<span class="tl">見張り ${G.guardOn ? 'ON' : 'OFF'}</span>`, () => { G.guardOn = !G.guardOn; lastBar = ''; }, G.phase !== 'day', G.guardOn); g.title = '夜にロボが母屋の近くで敵をパンチする'; g.dataset.cmd = 'guard'; g.dataset.short = '見張り' + (G.guardOn ? 'ON' : 'OFF'); continue; }
@@ -899,10 +1021,28 @@
   }
   // 連続で置く: タネまき・建設は置いたあとも同じ道具と種類のまま(続けてクリックで次のマスへ)。
   // タネ・AP・お金が足りなくなったら道具をしまう。Esc / 右クリックでも解除。
+  // 続けて使える道具: [アイコン, 名前, 札の文]
+  const CHAIN = { till: ['till', '耕す', '連続で耕せます'], fert: ['fertilizer', '肥料', '連続でまけます'], plant: ['plant', '', '連続で置けます'], build: ['build', '', '連続で置けます'] };
+  // 道具そのものが使えない(どのマスでも同じ)時は、今までどおりトーストで知らせる。それ以外(そのマスだけだめ)は ✕ を出して飛ばす
+  function toolStuck() {
+    if (G.ap < 1) return true;
+    if (tool === 'fert' && G.fert < 1) return true;
+    if (tool === 'plant' && !(G.seeds[toolArg] > 0)) return true;
+    const d = tool === 'build' && C.buildings[toolArg];
+    return !!(d && (G.money < d.cost || (d.kind === 'trap' && !G.unlocked.includes(toolArg))));
+  }
+  let missT = 0;
+  function miss(t, err) {
+    misses.push({ x: t.x, y: t.y, t0: clock });
+    sfx('ui_deny', { volume: 0.3 });
+    const m = document.querySelector('#chainTip .miss');
+    if (m) { m.textContent = '✕ ' + err.replace(/メモ[。!]?/g, '').replace(/。$/, ''); m.classList.remove('on'); void m.offsetWidth; m.classList.add('on'); clearTimeout(missT); missT = setTimeout(() => m.classList.remove('on'), 2600); }
+  }
   function keepPlacing() {
-    if (tool !== 'plant' && tool !== 'build') return;
+    if (!CHAIN[tool]) return;
     let why = null;
     if (G.ap < 1) why = 'APがなくなったメモ。';
+    else if (tool === 'fert' && G.fert < 1) why = '肥料がなくなったメモ。';
     else if (tool === 'plant' && !(G.seeds[toolArg] > 0)) why = cropNm(toolArg) + 'のタネがなくなったメモ。';
     else if (tool === 'build' && C.buildings[toolArg] && G.money < C.buildings[toolArg].cost) why = 'お金が足りなくなったメモ。';
     if (!why) return;
@@ -911,11 +1051,11 @@
   }
   // メニュー(右クリック)からまいた・建てた時も、そのまま同じものを続けて置けるように道具を持つ
   function hold(t, arg) {
-    if (G.phase !== 'day' || (t !== 'plant' && t !== 'build')) return;
+    if (G.phase !== 'day' || !CHAIN[t]) return;
     const was = tool === t && toolArg === arg;
     tool = t; toolArg = arg; lastBar = '';
     keepPlacing();
-    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? cropNm(arg) + 'をまいたメモ。' : '') : (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '')) + '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)');
+    if (tool === t && !was && !(G.toastKind === 'warn' && G.toastT > 2.9)) G.toast((t === 'plant' ? (C.crops[arg] ? cropNm(arg) + 'をまいたメモ。' : '') : t === 'build' ? (C.buildings[arg] ? C.buildings[arg].name + 'を建てたメモ。' : '') : t === 'till' ? '耕したメモ。' : '肥料をまいたメモ。') + (t === 'till' || t === 'fert' ? '道具を持ったままだから、続けてクリックで' + (t === 'till' ? '耕せる' : 'まける') + 'メモ(Esc / 右クリックで解除)' : '続けてクリックで同じものを置けるメモ(Esc / 右クリックで解除)'));
   }
   function cmd(id) {
     if (id === 'night') { setTool(null); MN.close(true); nightHover = false; G.startNight(); }
@@ -1039,6 +1179,8 @@
     }
     if (G.phase === 'day' && tool) {
       if (detail >= 2 && lastPlaced && lastPlaced.x === t.x && lastPlaced.y === t.y) return; // 同じマスをすばやく2回押しても「もう置いてある」と怒らない
+      const err = CHAIN[tool] && G.check(tool, t.x, t.y, toolArg);
+      if (err && !toolStuck()) { miss(t, err); lastPlaced = null; return; } // 置けないマスは ✕ を出して飛ばす(道具はそのまま)
       const done = G.act(tool, t.x, t.y, toolArg); lastBar = ''; lastPlaced = done ? t : null;
       if (done) keepPlacing();
       return;

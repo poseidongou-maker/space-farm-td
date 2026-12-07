@@ -261,6 +261,7 @@
     else {
       out.entries.push(E({ id: 'plant', label: 'タネまき', icon: 'plant', key: 'E', sub: 'plant', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : null }));
       out.entries.push(actE('fert', x, y, null, '肥料', 'fertilizer', 'W', { note: t.soil < 3 ? C.soilNames[t.soil] + ' → ' + C.soilNames[t.soil + 1] : '' }));
+      out.entries.push(E({ id: 'untill', label: '更地に戻す', icon: 'demolish', key: 'Z', cost: G.cost('untill', x, y), err: G.check('untill', x, y), note: C.soilNames[t.soil] + ' → 荒れ地(肥料の分も消える)。建物を置けるようになる', run: () => G.act('untill', x, y) }));
     }
     out.entries.push(E({ id: 'build', label: '建設', icon: 'build', key: 'B', sub: 'build', cost: { ap: G.apCost(x, y) }, err: G.phase !== 'day' ? '今は昼じゃないメモ。夜は作業できないメモ。' : t.soil > 0 ? '畑の上には建てられないメモ。' : null }));
     if (t.soil > 0) out.rows.push({ ic: 'build', t: '畑の上には建てられないメモ(建物・ワナ・柵・電柱は荒れ地に)', cls: 'warn' });

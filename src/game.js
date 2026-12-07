@@ -412,6 +412,7 @@
     const t = G.tile(x, y), ap = G.toolAp(tool, x, y);
     switch (tool) {
       case 'till': return { ap };
+      case 'untill': return { ap: 0, free: true };
       case 'fert': return { ap, fert: 1 };
       case 'plant': return { ap, seed: arg };
       case 'harvest': return { ap: 0, free: true };
@@ -431,6 +432,7 @@
     const apc = G.toolAp(tool, x, y);
     const e = apc ? needAp(apc) : null; if (e) return e;
     switch (tool) {
+      case 'untill': { const f = freeTile(t); if (f) return f; if (t.type !== 'soil' || t.soil === 0) return 'もう荒れ地だメモ。'; return null; }
       case 'till': { const f = freeTile(t); if (f) return f; if (t.soil > 0) return 'もう耕してあるメモ(' + C.soilNames[t.soil] + ')。'; return null; }
       case 'fert': {
         if (!t || t.type !== 'soil' || t.b) return '肥料は畑にまくメモ。';
@@ -498,6 +500,7 @@
     let job = { tool, x, y, arg, heavy: apc > 1 };
     switch (tool) {
       case 'till': t.soil = 1; G.tilled++; job.sfx = 'till'; break;
+      case 'untill': t.soil = 0; t.fertile = 0; job.tool = 'till'; job.sfx = 'till'; break; // 更地に戻す(AP 0。土の良さも消える)
       case 'fert': t.soil++; G.fert--; if (t.c) t.c.soilAtPlant = Math.max(t.c.soilAtPlant, t.soil); job.sfx = 'fertilize'; break;
       case 'plant': {
         G.seeds[arg]--; G.planted++;

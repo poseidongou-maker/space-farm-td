@@ -40,7 +40,7 @@ SF.CFG = {
   // ---- AP と電力 ----
   apFirst: 6,                 // ロボ1体目のAP
   apClone: 4,                 // クローン1体ごとのAP
-  freeAp: ['harvest', 'repair', 'home'], // AP を使わない行動(収穫はロボの範囲の外でも 0AP。柵の修理はお金だけ。ロボの持ち場を動かすのもただ)
+  freeAp: ['harvest', 'repair', 'home', 'untill'], // AP を使わない行動(収穫はロボの範囲の外でも 0AP。柵の修理はお金だけ。ロボの持ち場を動かすのもただ)
   robotPowerPerDay: 2,        // ロボ1体が1日に使う電力
   housePowerCap: 12,          // 母屋だけで貯められる電力(10→12: 朝にロボとろ過装置が4使っても、夜のワナに8残る)
   wireRange: 4,               // 電源・電柱から電線が届くマス数

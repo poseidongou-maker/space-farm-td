@@ -201,6 +201,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(await ev(() => SF.menu.isOpen() && SF.menu.current().ring), 'リング: 右クリックでも開く');
   await page.mouse.click(20, 780); await sleep(200);
   ok(!(await ev(() => SF.menu.isOpen())), 'リング: 外をクリックで閉じる');
+  // 更地に戻す: 耕した空きマス → 荒れ地(AP 0)
+  await ev(() => { SF.game.tile(4, 4).soil = 2; });
+  await openAt(4, 4); await sleep(300);
+  const ut = await liveItem('untill');
+  ok(ut.i >= 0 && ut.r, 'リング: 耕した空きマスに【更地に戻す】がある');
+  if (ut.r) { await page.mouse.move(ut.r.cx, ut.r.cy, { steps: 2 }); await sleep(300); await page.screenshot({ path: path.join(out, '14_ring_untill.png') }); await page.mouse.click(ut.r.cx, ut.r.cy); await sleep(300); }
+  ok(await ev(() => SF.game.tile(4, 4).soil === 0), 'リング: 【更地に戻す】で荒れ地に戻った');
   ok(errs.length === 0, 'コンソールエラーなし ' + errs.join(' | '));
   await browser.close();
   console.log(fail ? fail + ' FAIL' : 'all ok');
